@@ -41,6 +41,7 @@ import {
   ISSUE_LABELS,
   PROVIDER_META,
   TICKET_STATUS_LABELS,
+  createId,
   formatDateTime,
 } from "./lib/constants";
 import {
@@ -75,16 +76,35 @@ function initialViewFromPath(): View {
   return "home";
 }
 
+function readStoredLineId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem("sanad-active-line") ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredLineId(id: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem("sanad-active-line", id);
+  } catch {
+    // Ignore storage access restrictions
+  }
+}
+
 export function App() {
   const profileQuery = useLiveQuery(
-    () => sanadDb.profiles.orderBy("createdAt").reverse().toArray(),
+    () =>
+      sanadDb.profiles
+        .toArray()
+        .then((rows) => rows.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))),
     []
   );
   const profiles = profileQuery ?? [];
 
-  const [activeId, setActiveId] = useState<string>(() =>
-    typeof window !== "undefined" ? window.localStorage.getItem("sanad-active-line") ?? "" : ""
-  );
+  const [activeId, setActiveId] = useState<string>(readStoredLineId);
   const [view, setView] = useState<View>(initialViewFromPath);
   const [modal, setModal] = useState<"profile" | "incident" | "ticket" | null>(null);
   const [toast, setToast] = useState("");
@@ -106,8 +126,8 @@ export function App() {
           ? sanadDb.diagnostics
               .where("lineId")
               .equals(lineId)
-              .sortBy("timestamp")
-              .then((rows) => rows.reverse())
+              .toArray()
+              .then((rows) => rows.sort((a, b) => b.timestamp - a.timestamp))
           : EMPTY_DIAGNOSTICS,
       [lineId]
     ) ?? EMPTY_DIAGNOSTICS;
@@ -119,8 +139,8 @@ export function App() {
           ? sanadDb.incidents
               .where("lineId")
               .equals(lineId)
-              .sortBy("createdAt")
-              .then((rows) => rows.reverse())
+              .toArray()
+              .then((rows) => rows.sort((a, b) => b.createdAt - a.createdAt))
           : EMPTY_INCIDENTS,
       [lineId]
     ) ?? EMPTY_INCIDENTS;
@@ -132,8 +152,8 @@ export function App() {
           ? sanadDb.tickets
               .where("lineId")
               .equals(lineId)
-              .sortBy("openedAt")
-              .then((rows) => rows.reverse())
+              .toArray()
+              .then((rows) => rows.sort((a, b) => b.openedAt - a.openedAt))
           : EMPTY_TICKETS,
       [lineId]
     ) ?? EMPTY_TICKETS;
@@ -152,7 +172,7 @@ export function App() {
 
   useEffect(() => {
     if (activeProfile) {
-      window.localStorage.setItem("sanad-active-line", activeProfile.id);
+      writeStoredLineId(activeProfile.id);
     }
   }, [activeProfile]);
 
@@ -192,7 +212,7 @@ export function App() {
   }, [diagnostics, incidents, tickets]);
 
   async function handleSaveProfile(data: Omit<LineProfile, "id" | "createdAt">) {
-    const profile: LineProfile = { ...data, id: crypto.randomUUID(), createdAt: Date.now() };
+    const profile: LineProfile = { ...data, id: createId(), createdAt: Date.now() };
     await sanadDb.profiles.add(profile);
     setActiveId(profile.id);
     setModal(null);
@@ -221,7 +241,7 @@ export function App() {
   async function handleLogInstantOutage() {
     if (!activeProfile) return;
     await sanadDb.diagnostics.add({
-      id: crypto.randomUUID(),
+      id: createId(),
       lineId: activeProfile.id,
       timestamp: Date.now(),
       downloadMbps: 0,
@@ -248,7 +268,7 @@ export function App() {
       data.files.map((file) => watermarkPhoto(file, activeProfile, issueLabel, data.category))
     );
     await sanadDb.incidents.add({
-      id: crypto.randomUUID(),
+      id: createId(),
       lineId: activeProfile.id,
       issueType: data.issueType,
       customTitle: data.issueType === "custom" ? data.title : undefined,
@@ -273,7 +293,7 @@ export function App() {
   }) {
     if (!activeProfile) return;
     await sanadDb.tickets.add({
-      id: crypto.randomUUID(),
+      id: createId(),
       lineId: activeProfile.id,
       ticketNumber: data.ticketNumber,
       channel: data.channel,

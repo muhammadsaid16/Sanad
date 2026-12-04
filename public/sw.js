@@ -1,4 +1,4 @@
-const CACHE_NAME = "sanad-vite-v1";
+const CACHE_NAME = "sanad-vite-v2";
 const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/sanad-mark.svg"];
 
 self.addEventListener("install", (event) => {
@@ -35,7 +35,7 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => caches.match("/") || Response.error())
+        .catch(async () => (await caches.match("/")) ?? Response.error())
     );
     return;
   }
@@ -46,7 +46,8 @@ self.addEventListener("fetch", (event) => {
         (cached) =>
           cached ||
           fetch(request).then((response) => {
-            if (response.ok) {
+            const contentType = response.headers.get("content-type") || "";
+            if (response.ok && !contentType.includes("text/html")) {
               const copy = response.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
             }

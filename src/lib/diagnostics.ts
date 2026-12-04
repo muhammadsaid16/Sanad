@@ -1,4 +1,5 @@
 import type { DiagnosticLog } from "../db/sanad";
+import { createId } from "./constants";
 
 export async function runConnectionDiagnostic(lineId: string): Promise<DiagnosticLog> {
   const startedAt = Date.now();
@@ -54,7 +55,7 @@ export async function runConnectionDiagnostic(lineId: string): Promise<Diagnosti
   }
 
   return {
-    id: crypto.randomUUID(),
+    id: createId(),
     lineId,
     timestamp: startedAt,
     downloadMbps,

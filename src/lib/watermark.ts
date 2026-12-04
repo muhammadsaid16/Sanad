@@ -1,5 +1,5 @@
 import type { EvidencePhoto, LineProfile, PhotoCategory } from "../db/sanad";
-import { PHOTO_CATEGORY_LABELS, formatDateTime } from "./constants";
+import { PHOTO_CATEGORY_LABELS, createId, formatDateTime } from "./constants";
 
 export async function watermarkPhoto(
   file: File,
@@ -59,7 +59,7 @@ export async function watermarkPhoto(
     );
 
     return {
-      id: crypto.randomUUID(),
+      id: createId(),
       caption: PHOTO_CATEGORY_LABELS[category],
       category,
       watermarkedDataUrl: canvas.toDataURL("image/jpeg", 0.75),
