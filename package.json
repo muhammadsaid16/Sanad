@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "deploy": "npm run build && wrangler deploy",
+    "deploy": "npm run build && npx wrangler deploy",
     "lint": "eslint",
     "test": "vitest run"
   },
@@ -33,7 +33,6 @@
     "eslint-config-next": "16.5.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5",
-    "vitest": "^3.2.7",
-    "wrangler": "^4.171.0"
+    "vitest": "^3.2.7"
   }
 }
