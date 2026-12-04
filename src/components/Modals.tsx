@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, ImagePlus, LoaderCircle, X } from "lucide-react";
 import type {
   IssueType,
@@ -15,6 +15,7 @@ import {
   PROVIDERS,
   PROVIDER_META,
 } from "../lib/constants";
+import { ProviderLogo } from "./ProviderLogo";
 
 interface ModalProps {
   title: string;
@@ -24,12 +25,51 @@ interface ModalProps {
 }
 
 export function Modal({ title, subtitle, onClose, children }: ModalProps) {
+  const dialogRef = useRef<HTMLElement>(null);
+
   useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const dialog = dialogRef.current;
+    const focusable = dialog?.querySelector<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    );
+    (focusable ?? dialog)?.focus();
+
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+
+      if (event.key !== "Tab" || !dialog) return;
+      const items = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (!items.length) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus();
+    };
   }, [onClose]);
 
   return (
@@ -40,15 +80,17 @@ export function Modal({ title, subtitle, onClose, children }: ModalProps) {
       }}
     >
       <section
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
-        className="w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#263849] bg-[#142130] p-5 sm:p-6 text-[#eff5f8] shadow-2xl"
+        aria-labelledby="sanad-dialog-title"
+        tabIndex={-1}
+        className="sanad-dialog w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-[#263849] bg-[#142130] p-5 sm:p-6 text-[#eff5f8] shadow-2xl"
       >
         <header className="flex items-start justify-between gap-3 border-b border-[#263849] pb-4 mb-4">
           <div>
             {subtitle && <p className="text-xs text-[#71d9b2] mb-0.5">{subtitle}</p>}
-            <h2 className="text-lg font-bold">{title}</h2>
+            <h2 id="sanad-dialog-title" className="text-lg font-bold">{title}</h2>
           </div>
           <button
             type="button"
@@ -104,14 +146,16 @@ export function ProfileModalForm({
             key={p}
             type="button"
             onClick={() => setProvider(p)}
-            className={`rounded-xl border py-2 text-xs font-bold cursor-pointer ${
+            aria-pressed={provider === p}
+            className={`flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold cursor-pointer ${
               provider === p
                 ? "bg-[#1b2c3e] text-white"
                 : "border-[#263849] bg-[#0b121b] text-[#9aabb9]"
             }`}
             style={provider === p ? { borderColor: PROVIDER_META[p].accent } : undefined}
           >
-            {p}
+            <ProviderLogo provider={p} className="h-8 w-8 object-contain" />
+            <span>{p}</span>
           </button>
         ))}
       </div>

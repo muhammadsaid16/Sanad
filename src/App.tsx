@@ -60,6 +60,7 @@ import {
 } from "./components/Modals";
 import { Onboarding } from "./components/Onboarding";
 import { PrintReport } from "./components/PrintReport";
+import { ProviderLogo } from "./components/ProviderLogo";
 
 type View = "home" | "evidence" | "tickets" | "export" | "settings";
 const EMPTY_DIAGNOSTICS: DiagnosticLog[] = [];
@@ -116,6 +117,14 @@ export function App() {
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
 
+  const navigateTo = useCallback((nextView: View) => {
+    setView(nextView);
+    const nextPath = nextView === "home" ? "/" : `/${nextView}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({ sanadView: nextView }, "", nextPath);
+    }
+  }, []);
+
   const activeProfile = profiles.find((p) => p.id === activeId) ?? profiles[0];
   const lineId = activeProfile?.id;
 
@@ -171,6 +180,12 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const onPopState = () => setView(initialViewFromPath());
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  useEffect(() => {
     if (activeProfile) {
       writeStoredLineId(activeProfile.id);
     }
@@ -216,7 +231,7 @@ export function App() {
     await sanadDb.profiles.add(profile);
     setActiveId(profile.id);
     setModal(null);
-    setView("home");
+    navigateTo("home");
     setToast("تم حفظ بيانات الخط على هذا الجهاز.");
   }
 
@@ -277,7 +292,7 @@ export function App() {
       createdAt: Date.now(),
     });
     setModal(null);
-    setView("evidence");
+    navigateTo("evidence");
     setToast(
       photos.length
         ? `تم حفظ البلاغ ودمغ ${photos.length} صورة بالتوقيت.`
@@ -303,7 +318,7 @@ export function App() {
       updatedAt: Date.now(),
     });
     setModal(null);
-    setView("tickets");
+    navigateTo("tickets");
     setToast("تمت إضافة رقم الشكوى للمتابعة.");
   }
 
@@ -392,8 +407,9 @@ export function App() {
   return (
     <>
       <div className="app-shell min-h-screen bg-[#0b121b] text-[#eff5f8] pb-24 md:pb-8 md:pr-64" dir="rtl">
+        <a className="app-skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
         {/* Desktop Right Rail */}
-        <aside className="hidden md:flex fixed inset-y-0 right-0 w-64 flex-col border-l border-[#263849] bg-[#0f1924] p-4">
+        <aside aria-label="القائمة الرئيسية" className="hidden md:flex fixed inset-y-0 right-0 w-64 flex-col border-l border-[#263849] bg-[#0f1924] p-4">
           <div className="flex items-center gap-3 px-2 py-2">
             <span
               className="flex h-10 w-10 items-center justify-center rounded-xl border"
@@ -431,14 +447,15 @@ export function App() {
             </select>
           </div>
 
-          <nav className="mt-5 space-y-1 flex-1">
+          <nav aria-label="التنقل الرئيسي" className="mt-5 space-y-1 flex-1">
             {navItems.map(({ id, label, icon: Icon, badge }) => {
               const current = view === id;
               return (
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setView(id)}
+                  onClick={() => navigateTo(id)}
+                  aria-current={current ? "page" : undefined}
                   className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition cursor-pointer ${
                     current
                       ? "bg-[#19283a] text-white border border-[#2e455b]"
@@ -469,7 +486,7 @@ export function App() {
         </aside>
 
         {/* Mobile Top Bar */}
-        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#263849] bg-[#0f1924]/95 px-4 py-3 backdrop-blur-sm">
+        <header className="app-mobile-header md:hidden sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#263849] bg-[#0f1924]/95 px-4 py-3 backdrop-blur-sm">
           <div className="flex items-center gap-2.5">
             <ShieldCheck size={20} style={{ color: accent }} />
             <span className="font-bold text-sm">سند</span>
@@ -491,14 +508,14 @@ export function App() {
               type="button"
               onClick={() => setModal("profile")}
               aria-label="إضافة خط"
-              className="rounded-lg border border-[#263849] bg-[#142130] p-1.5 text-[#71d9b2]"
+              className="app-add-line rounded-lg border border-[#263849] bg-[#142130] p-1.5 text-[#71d9b2]"
             >
               <Plus size={16} />
             </button>
           </div>
         </header>
 
-        <main className="mx-auto max-w-5xl p-4 sm:p-6 space-y-6">
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl p-4 sm:p-6 space-y-6">
           {!isOnline && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#f26472]/50 bg-[#f26472]/10 px-4 py-2.5 text-xs text-[#ffb3ba]">
               <span className="flex items-center gap-2">
@@ -524,15 +541,14 @@ export function App() {
             </div>
           )}
 
-          {/* Active Line Status Summary Card */}
-          <section className="rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-4">
+          {/* Active line overview */}
+          {view === "home" && <section aria-labelledby="overview-title" className="home-summary rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="space-y-1">
+                <span id="overview-title" className="home-summary-kicker">نظرة عامة على الخط</span>
                 <div className="flex items-center gap-2">
-                  <span
-                    className="rounded-md px-2 py-0.5 text-xs font-bold text-[#071c16]"
-                    style={{ backgroundColor: accent }}
-                  >
+                  <span className="home-provider" style={{ borderColor: accent }}>
+                    <ProviderLogo provider={activeProfile.provider} className="home-provider-logo" />
                     {activeProfile.provider}
                   </span>
                   <h1 className="text-lg sm:text-xl font-bold">{activeProfile.label}</h1>
@@ -546,7 +562,7 @@ export function App() {
               {escalationCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => setView("tickets")}
+                  onClick={() => navigateTo("tickets")}
                   className="flex items-center gap-1.5 rounded-xl border border-[#f26472]/50 bg-[#f26472]/15 px-3 py-1.5 text-xs font-bold text-[#ff9aa4] cursor-pointer"
                 >
                   <AlertTriangle size={15} />
@@ -555,7 +571,7 @@ export function App() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="rounded-xl border border-[#263849] bg-[#0f1924] p-3">
                 <span className="text-[11px] text-[#9aabb9] block">آخر سرعة مقاسة</span>
                 <strong className="text-lg font-bold mt-0.5 block">
@@ -592,7 +608,7 @@ export function App() {
                 </span>
               </div>
             </div>
-          </section>
+          </section>}
 
           {/* HOME VIEW */}
           {view === "home" && (
@@ -645,7 +661,7 @@ export function App() {
 
                 <button
                   type="button"
-                  onClick={() => setView("export")}
+                  onClick={() => navigateTo("export")}
                   className="flex items-center gap-3 rounded-2xl border border-[#263849] bg-[#142130] p-4 text-right hover:border-[#71d9b2] transition cursor-pointer"
                 >
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#71d9b2]/15 text-[#71d9b2]">
@@ -1044,13 +1060,18 @@ export function App() {
                       key={p.id}
                       className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#263849] bg-[#0f1924] px-4 py-3"
                     >
-                      <div>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="settings-provider-logo">
+                          <ProviderLogo provider={p.provider} className="h-7 w-7 object-contain" />
+                        </span>
+                        <div className="min-w-0">
                         <strong className="text-sm">
                           {p.label} · {p.provider}
                         </strong>
                         <span className="block text-xs text-[#9aabb9]" dir="ltr">
                           {p.lineNumber} · {p.subscribedSpeedMbps} Mbps
                         </span>
+                        </div>
                       </div>
                       <div className="flex items-center gap-2">
                         {p.id === activeProfile.id ? (
@@ -1120,7 +1141,7 @@ export function App() {
         {/* Mobile Bottom Navigation */}
         <nav
           aria-label="التنقل السفلي"
-          className="md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#263849] bg-[#0f1924]/95 backdrop-blur-sm"
+          className="app-bottom-nav md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#263849] bg-[#0f1924]/95 backdrop-blur-sm"
         >
           {navItems.map(({ id, label, icon: Icon, badge }) => {
             const current = view === id;
@@ -1128,7 +1149,8 @@ export function App() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setView(id)}
+                onClick={() => navigateTo(id)}
+                aria-current={current ? "page" : undefined}
                 className={`relative flex flex-col items-center justify-center py-2.5 text-[11px] ${
                   current ? "text-white font-bold" : "text-[#9aabb9]"
                 }`}

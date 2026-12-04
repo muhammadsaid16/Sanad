@@ -11,18 +11,12 @@ import {
   Wifi,
 } from "lucide-react";
 import type { LineProfile, ProviderType } from "../db/sanad";
+import { ProviderLogo } from "./ProviderLogo";
 import { PACKAGE_SPEEDS, PROVIDERS, PROVIDER_META } from "../lib/constants";
 
 interface OnboardingProps {
   onSubmit: (data: Omit<LineProfile, "id" | "createdAt">) => Promise<void>;
 }
-
-const providerMark: Record<ProviderType, string> = {
-  WE: "WE",
-  Vodafone: "V",
-  Orange: "O",
-  "e&": "e&",
-};
 
 export function Onboarding({ onSubmit }: OnboardingProps) {
   const [provider, setProvider] = useState<ProviderType>("WE");
@@ -34,6 +28,7 @@ export function Onboarding({ onSubmit }: OnboardingProps) {
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [activePage, setActivePage] = useState<"profile" | "guide">("profile");
+  const [isRailExpanded, setIsRailExpanded] = useState(false);
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -58,35 +53,54 @@ export function Onboarding({ onSubmit }: OnboardingProps) {
 
   return (
     <div className="setup-page" dir="rtl">
-      <aside className="setup-rail" aria-label="التنقل في سند">
-        <a className="setup-rail-brand" href="#top" aria-label="سند، بداية الصفحة">
-          <span className="setup-mark"><ShieldCheck size={21} aria-hidden="true" /></span>
-          <span>
-            <strong>سند</strong>
-            <small>توثيق شكاوى الإنترنت</small>
-          </span>
-          <ChevronLeft size={16} className="setup-rail-chevron" aria-hidden="true" />
-        </a>
+      <a className="setup-skip-link" href="#setup-content">تخطَّ إلى المحتوى</a>
+      <aside className={`setup-rail${isRailExpanded ? " is-expanded" : ""}`} aria-label="التنقل في سند">
+        <div className="setup-rail-brand">
+          <a className="setup-rail-home" href="#top" aria-label="سند، بداية الصفحة">
+            <span className="setup-mark"><ShieldCheck size={21} aria-hidden="true" /></span>
+            <span>
+              <strong>سند</strong>
+              <small>توثيق شكاوى الإنترنت</small>
+            </span>
+          </a>
+          <button
+            type="button"
+            className="setup-rail-toggle"
+            aria-label={isRailExpanded ? "إغلاق القائمة" : "فتح القائمة"}
+            aria-expanded={isRailExpanded}
+            aria-controls="setup-rail-content"
+            title={isRailExpanded ? "إغلاق القائمة" : "فتح القائمة"}
+            onClick={() => setIsRailExpanded((expanded) => !expanded)}
+          >
+            <ChevronLeft size={16} className="setup-rail-chevron" aria-hidden="true" />
+          </button>
+        </div>
 
-        <p className="setup-rail-label">البداية</p>
-        <button
-          type="button"
-          className={`setup-rail-link${activePage === "profile" ? " is-active" : ""}`}
-          aria-pressed={activePage === "profile"}
-          onClick={() => setActivePage("profile")}
-        >
-          <span className="setup-rail-link-icon"><Wifi size={17} aria-hidden="true" /></span>
-          <span>بيانات الخط<small>أضف الخط الذي تريد توثيقه</small></span>
-        </button>
-        <button
-          type="button"
-          className={`setup-rail-link${activePage === "guide" ? " is-active" : ""}`}
-          aria-pressed={activePage === "guide"}
-          onClick={() => setActivePage("guide")}
-        >
-          <span className="setup-rail-link-icon"><FileText size={17} aria-hidden="true" /></span>
-          <span>طريقة الاستخدام<small>ما الذي يمكنك تسجيله</small></span>
-        </button>
+        <nav id="setup-rail-content" className="setup-rail-content" aria-label="صفحات سند">
+          <p className="setup-rail-label">البداية</p>
+          <button
+            type="button"
+            className={`setup-rail-link${activePage === "profile" ? " is-active" : ""}`}
+            aria-pressed={activePage === "profile"}
+            aria-label="بيانات الخط"
+            title="بيانات الخط"
+            onClick={() => setActivePage("profile")}
+          >
+            <span className="setup-rail-link-icon"><Wifi size={17} aria-hidden="true" /></span>
+            <span>بيانات الخط<small>أضف الخط الذي تريد توثيقه</small></span>
+          </button>
+          <button
+            type="button"
+            className={`setup-rail-link${activePage === "guide" ? " is-active" : ""}`}
+            aria-pressed={activePage === "guide"}
+            aria-label="طريقة الاستخدام"
+            title="طريقة الاستخدام"
+            onClick={() => setActivePage("guide")}
+          >
+            <span className="setup-rail-link-icon"><FileText size={17} aria-hidden="true" /></span>
+            <span>طريقة الاستخدام<small>ما الذي يمكنك تسجيله</small></span>
+          </button>
+        </nav>
 
         <div className="setup-rail-note">
           <span className="setup-privacy-icon"><LockKeyhole size={15} aria-hidden="true" /></span>
@@ -96,7 +110,27 @@ export function Onboarding({ onSubmit }: OnboardingProps) {
         <div className="setup-rail-footer">سند · مساعد توثيق مستقل</div>
       </aside>
 
-      <main id="top" className="setup-main">
+      <main id="setup-content" className={`setup-main${isRailExpanded ? " has-expanded-rail" : ""}`}>
+        <nav className="setup-mobile-nav" aria-label="صفحات سند">
+          <button
+            type="button"
+            className={activePage === "profile" ? "is-active" : ""}
+            aria-current={activePage === "profile" ? "page" : undefined}
+            onClick={() => setActivePage("profile")}
+          >
+            <Wifi size={17} aria-hidden="true" />
+            <span>بيانات الخط</span>
+          </button>
+          <button
+            type="button"
+            className={activePage === "guide" ? "is-active" : ""}
+            aria-current={activePage === "guide" ? "page" : undefined}
+            onClick={() => setActivePage("guide")}
+          >
+            <FileText size={17} aria-hidden="true" />
+            <span>طريقة الاستخدام</span>
+          </button>
+        </nav>
         <div className="setup-grid">
           {activePage === "profile" ? (
             <>
@@ -143,7 +177,9 @@ export function Onboarding({ onSubmit }: OnboardingProps) {
                       style={providerAccentStyle}
                     >
                       <span className="setup-provider-top">
-                        <span className="setup-provider-mark" aria-hidden="true">{providerMark[item]}</span>
+                        <span className="setup-provider-mark">
+                          <ProviderLogo provider={item} className="setup-provider-logo" />
+                        </span>
                         <span className={`setup-provider-dot${selected ? " is-on" : ""}`} />
                       </span>
                       <strong>{item}</strong>
