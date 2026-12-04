@@ -32,9 +32,9 @@ const emptyTickets: SupportTicket[] = [];
 function makeId() { return crypto.randomUUID(); }
 function dateTime(timestamp: number) { return new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeStyle: "short" }).format(new Date(timestamp)); }
 function shortDate(timestamp: number) { return new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium" }).format(new Date(timestamp)); }
-function hoursSince(timestamp: number) { return Math.max(0, (Date.now() - timestamp) / 3_600_000); }
-function elapsedLabel(timestamp: number) {
-  const hours = Math.floor(hoursSince(timestamp));
+function hoursSince(timestamp: number, now: number) { return Math.max(0, (now - timestamp) / 3_600_000); }
+function elapsedLabel(timestamp: number, now: number) {
+  const hours = Math.floor(hoursSince(timestamp, now));
   if (hours < 24) return `${hours} ساعة`;
   const days = Math.floor(hours / 24);
   const remaining = hours % 24;
@@ -52,7 +52,7 @@ export function SanadApp({ initialView = "home" }: { initialView?: View }) {
   const [isTesting, setIsTesting] = useState(false);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(0);
   const closeModal = useCallback(() => setModal(null), []);
   const activeProfile = profiles.find((profile) => profile.id === activeId) ?? profiles[0];
   const lineId = activeProfile?.id;
@@ -64,11 +64,12 @@ export function SanadApp({ initialView = "home" }: { initialView?: View }) {
     ? diagnostics.filter((entry) => entry.downloadMbps > 0).reduce((sum, entry) => sum + entry.downloadMbps, 0) / diagnostics.filter((entry) => entry.downloadMbps > 0).length
     : 0;
   const openTickets = tickets.filter((ticket) => ticket.status !== "resolved");
-  const escalationCount = openTickets.filter((ticket) => hoursSince(ticket.openedAt) >= 48 || ticket.status === "closed_unresolved").length;
+  const escalationCount = openTickets.filter((ticket) => hoursSince(ticket.openedAt, now) >= 48 || ticket.status === "closed_unresolved").length;
   const accent = activeProfile ? providerColors[activeProfile.provider] : "#79dbb2";
-  const complaintText = useMemo(() => buildComplaint(activeProfile, averageSpeed, diagnostics, incidents, tickets), [activeProfile, averageSpeed, diagnostics, incidents, tickets]);
+  const complaintText = useMemo(() => buildComplaint(activeProfile, averageSpeed, diagnostics, incidents, tickets, now), [activeProfile, averageSpeed, diagnostics, incidents, tickets, now]);
 
   useEffect(() => {
+    setNow(Date.now());
     const stored = window.localStorage.getItem("sanad-active-line");
     if (stored) setActiveId(stored);
     const syncOnline = () => setIsOnline(navigator.onLine);
@@ -256,8 +257,8 @@ export function SanadApp({ initialView = "home" }: { initialView?: View }) {
       <main id="main-content" className="sanad-content" tabIndex={-1}>
         {view === "home" && <Dashboard profile={activeProfile} isOnline={isOnline} diagnostics={diagnostics} incidents={incidents} tickets={tickets} averageSpeed={averageSpeed} latestTest={latestTest} escalationCount={escalationCount} now={now} onTest={runDiagnostic} testing={isTesting} onIncident={() => setModal("incident")} onTicket={() => setModal("ticket")} onNavigate={setCurrentView} />}
         {view === "evidence" && <EvidencePage profile={activeProfile} diagnostics={diagnostics} incidents={incidents} onIncident={() => setModal("incident")} />}
-        {view === "tickets" && <TicketsPage tickets={tickets} onAdd={() => setModal("ticket")} onStatus={setTicketStatus} />}
-        {view === "export" && <ExportPage profile={activeProfile} diagnostics={diagnostics} incidents={incidents} tickets={tickets} averageSpeed={averageSpeed} text={complaintText} onCopy={copyComplaint} onPrint={() => window.print()} />}
+        {view === "tickets" && <TicketsPage tickets={tickets} now={now} onAdd={() => setModal("ticket")} onStatus={setTicketStatus} />}
+        {view === "export" && <ExportPage profile={activeProfile} diagnostics={diagnostics} incidents={incidents} tickets={tickets} averageSpeed={averageSpeed} now={now} text={complaintText} onCopy={copyComplaint} onPrint={() => window.print()} />}
         {view === "settings" && <SettingsPage profiles={profiles} active={activeProfile} onAdd={addProfile} onBackup={downloadBackup} onRestore={loadBackup} backingUp={isBackingUp} restoring={isRestoring} />}
       </main>
     </div>
@@ -276,6 +277,7 @@ function Dashboard({ profile, isOnline, diagnostics, incidents, tickets, average
   onIncident: () => void; onTicket: () => void; onNavigate: (view: View) => void;
 }) {
   const currentStatus = isOnline ? "متصل بالشبكة" : "الجهاز غير متصل بالشبكة";
+  const openTickets = tickets.filter((ticket) => ticket.status !== "resolved");
   const recent = [
     ...diagnostics.slice(0, 3).map((entry) => ({ id: entry.id, at: entry.timestamp, icon: Gauge, title: entry.downloadMbps ? `فحص سرعة · ${entry.downloadMbps.toFixed(1)} ميجابت/ث` : entry.packetLossPercent === 100 ? "تعذّر الوصول لخوادم القياس" : "تعذّر قياس سرعة التنزيل", detail: `${entry.pingMs ? `بينج ${entry.pingMs} مللي ثانية` : "بينج غير متاح"} · فقد ${entry.packetLossPercent}%` })),
     ...incidents.slice(0, 3).map((entry) => ({ id: entry.id, at: entry.createdAt, icon: Router, title: entry.customTitle || issueLabels[entry.issueType], detail: `${entry.photos.length} صورة مرفقة` })),
@@ -305,7 +307,7 @@ function Dashboard({ profile, isOnline, diagnostics, incidents, tickets, average
         {recent.length ? <ol className="timeline-list">{recent.map(({ id, at, icon: Icon, title, detail }) => <li key={id}><span className="timeline-mark"><Icon size={16} /></span><div className="timeline-copy"><strong>{title}</strong><small>{detail}</small></div><time>{dateTime(at)}</time></li>)}</ol> : <div className="empty-note"><span className="empty-glyph"><Signal size={20} /></span><div><strong>سجلك جاهز لأول قراءة</strong><p>ابدأ بفحص السرعة أو وثّق مشكلة واجهتك. ستظهر الأحداث هنا مرتبة بالتوقيت.</p></div></div>}
       </section>
       <section className="surface-card ticket-card"><div className="section-heading"><div><h2>متابعة شكاوى الشركة</h2><p>تنبيه بعد مرور 48 ساعة أو إغلاق دون حل</p></div><button className="small-icon-button" onClick={() => onNavigate("tickets")} aria-label="عرض الشكاوى"><ChevronDown size={18} /></button></div>
-        {openTickets.length ? <div className="ticket-mini-list">{openTickets.slice(0, 3).map((ticket) => <div className="ticket-mini" key={ticket.id}><span className="ticket-number">{ticket.ticketNumber}</span><span className="ticket-age"><Clock3 size={14} /> منذ {elapsedLabel(ticket.openedAt)}</span><span className={`mini-status ${hoursSince(ticket.openedAt) >= 48 || ticket.status === "closed_unresolved" ? "late" : "waiting"}`}>{ticket.status === "closed_unresolved" ? "أغلقت دون حل" : hoursSince(ticket.openedAt) >= 48 ? "جاهز للتصعيد" : "قيد المتابعة"}</span></div>)}</div> : <div className="empty-note compact"><span className="empty-glyph"><Ticket size={18} /></span><div><strong>لم تضف أرقام شكاوى بعد</strong><p>احتفظ برقم كل تواصل مع الشركة وتاريخه.</p><button className="text-link inline-link" onClick={onTicket}>إضافة رقم شكوى <span>←</span></button></div></div>}
+        {openTickets.length ? <div className="ticket-mini-list">{openTickets.slice(0, 3).map((ticket) => <div className="ticket-mini" key={ticket.id}><span className="ticket-number">{ticket.ticketNumber}</span><span className="ticket-age"><Clock3 size={14} /> منذ {elapsedLabel(ticket.openedAt, now)}</span><span className={`mini-status ${hoursSince(ticket.openedAt, now) >= 48 || ticket.status === "closed_unresolved" ? "late" : "waiting"}`}>{ticket.status === "closed_unresolved" ? "أغلقت دون حل" : hoursSince(ticket.openedAt, now) >= 48 ? "جاهز للتصعيد" : "قيد المتابعة"}</span></div>)}</div> : <div className="empty-note compact"><span className="empty-glyph"><Ticket size={18} /></span><div><strong>لم تضف أرقام شكاوى بعد</strong><p>احتفظ برقم كل تواصل مع الشركة وتاريخه.</p><button className="text-link inline-link" onClick={onTicket}>إضافة رقم شكوى <span>←</span></button></div></div>}
       </section>
     </div>
   </>;
@@ -319,21 +321,21 @@ function EvidencePage({ profile, diagnostics, incidents, onIncident }: { profile
   </PageIntro>;
 }
 
-function TicketsPage({ tickets, onAdd, onStatus }: { tickets: SupportTicket[]; onAdd: () => void; onStatus: (ticket: SupportTicket, status: TicketStatus) => void }) {
+function TicketsPage({ tickets, now, onAdd, onStatus }: { tickets: SupportTicket[]; now: number; onAdd: () => void; onStatus: (ticket: SupportTicket, status: TicketStatus) => void }) {
   const ordered = [...tickets].sort((a, b) => b.openedAt - a.openedAt);
   return <PageIntro kicker="متابعة مقدم الخدمة" title="أرقام الشكاوى" description="سجّل كل تواصل مع الشركة لمتابعة مدة الاستجابة والتصعيد عند الحاجة." action={<button className="primary-button" onClick={onAdd}><Plus size={17} /> إضافة شكوى</button>}>
     {ordered.length ? <div className="tickets-list">{ordered.map((ticket) => {
-      const late = ticket.status === "closed_unresolved" || (ticket.status === "open" && hoursSince(ticket.openedAt) >= 48);
-      return <article className={`ticket-row ${late ? "is-late" : ""}`} key={ticket.id}><div className="ticket-row-head"><span className="ticket-symbol"><Ticket size={18} /></span><div className="ticket-row-main"><div className="ticket-row-title"><strong>شكوى رقم {ticket.ticketNumber}</strong><span className={`ticket-status ${ticket.status === "resolved" ? "resolved" : late ? "late" : "open"}`}>{ticket.status === "resolved" ? "تم الحل" : late ? "جاهز للتصعيد" : "قيد المتابعة"}</span></div><p>{channelLabels[ticket.channel]} · فُتحت {dateTime(ticket.openedAt)}</p></div><span className="elapsed-time"><Clock3 size={15} /> {elapsedLabel(ticket.openedAt)}</span></div>
+      const late = ticket.status === "closed_unresolved" || (ticket.status === "open" && hoursSince(ticket.openedAt, now) >= 48);
+      return <article className={`ticket-row ${late ? "is-late" : ""}`} key={ticket.id}><div className="ticket-row-head"><span className="ticket-symbol"><Ticket size={18} /></span><div className="ticket-row-main"><div className="ticket-row-title"><strong>شكوى رقم {ticket.ticketNumber}</strong><span className={`ticket-status ${ticket.status === "resolved" ? "resolved" : late ? "late" : "open"}`}>{ticket.status === "resolved" ? "تم الحل" : late ? "جاهز للتصعيد" : "قيد المتابعة"}</span></div><p>{channelLabels[ticket.channel]} · فُتحت {dateTime(ticket.openedAt)}</p></div><span className="elapsed-time"><Clock3 size={15} /> {elapsedLabel(ticket.openedAt, now)}</span></div>
         {ticket.agentResponse && <div className="agent-note"><span>رد الشركة</span><p>{ticket.agentResponse}</p></div>}
-      <div className="ticket-row-footer"><span className="ticket-tip">{ticket.status === "resolved" ? `آخر تحديث ${dateTime(ticket.updatedAt)}` : ticket.status === "closed_unresolved" ? "أُغلقت الشكوى قبل معالجة المشكلة. يمكنك التصعيد إلى الجهاز القومي لتنظيم الاتصالات على 155." : late ? "تجاوزت الشكوى 48 ساعة؛ يمكنك التصعيد إلى الجهاز القومي لتنظيم الاتصالات على 155." : `تبدأ إشارة التصعيد بعد ${Math.max(0, Math.ceil(48 - hoursSince(ticket.openedAt)))} ساعة تقريبًا.`}</span>{ticket.status !== "resolved" && <div className="ticket-row-actions">{ticket.status === "open" && <button className="outline-button" onClick={() => onStatus(ticket, "closed_unresolved")}>أُغلقت دون حل</button>}<button className="resolve-button" onClick={() => onStatus(ticket, "resolved")}><Check size={15} /> تم الحل</button></div>}</div>
+      <div className="ticket-row-footer"><span className="ticket-tip">{ticket.status === "resolved" ? `آخر تحديث ${dateTime(ticket.updatedAt)}` : ticket.status === "closed_unresolved" ? "أُغلقت الشكوى قبل معالجة المشكلة. يمكنك التصعيد إلى الجهاز القومي لتنظيم الاتصالات على 155." : late ? "تجاوزت الشكوى 48 ساعة؛ يمكنك التصعيد إلى الجهاز القومي لتنظيم الاتصالات على 155." : `تبدأ إشارة التصعيد بعد ${Math.max(0, Math.ceil(48 - hoursSince(ticket.openedAt, now)))} ساعة تقريبًا.`}</span>{ticket.status !== "resolved" && <div className="ticket-row-actions">{ticket.status === "open" && <button className="outline-button" onClick={() => onStatus(ticket, "closed_unresolved")}>أُغلقت دون حل</button>}<button className="resolve-button" onClick={() => onStatus(ticket, "resolved")}><Check size={15} /> تم الحل</button></div>}</div>
       </article>;
     })}</div> : <div className="empty-panel"><span className="empty-glyph large"><LifeBuoy size={24} /></span><h2>لا توجد شكاوى مسجلة</h2><p>أضف رقم الشكوى الذي حصلت عليه من مقدم الخدمة ليبدأ سند متابعة الوقت.</p><button className="primary-button" onClick={onAdd}><Plus size={17} /> إضافة رقم شكوى</button></div>}
   </PageIntro>;
 }
 
-function ExportPage({ profile, diagnostics, incidents, tickets, averageSpeed, text, onCopy, onPrint }: {
-  profile: LineProfile; diagnostics: DiagnosticLog[]; incidents: IncidentReport[]; tickets: SupportTicket[]; averageSpeed: number; text: string; onCopy: () => void; onPrint: () => void;
+function ExportPage({ profile, diagnostics, incidents, tickets, averageSpeed, now, text, onCopy, onPrint }: {
+  profile: LineProfile; diagnostics: DiagnosticLog[]; incidents: IncidentReport[]; tickets: SupportTicket[]; averageSpeed: number; now: number; text: string; onCopy: () => void; onPrint: () => void;
 }) {
   const open = tickets.filter((item) => item.status !== "resolved");
   const outageCount = incidents.filter((item) => item.issueType === "dead_line" || item.issueType === "unstable").length + diagnostics.filter((item) => item.isOfflineOutage).length;
@@ -342,8 +344,8 @@ function ExportPage({ profile, diagnostics, incidents, tickets, averageSpeed, te
     <div className="export-summary"><div><span>السرعة المتعاقد عليها</span><strong>{profile.subscribedSpeedMbps} <i>Mbps</i></strong></div><div><span>متوسط السرعة المقاسة</span><strong>{averageSpeed ? `${averageSpeed.toFixed(1)} Mbps` : "لا توجد قياسات"}</strong></div><div><span>الانقطاعات الموثقة</span><strong>{outageCount}</strong></div><div><span>شكاوى مفتوحة</span><strong>{open.length}</strong></div></div>
     <section className="surface-card complaint-card"><div className="section-heading"><div><h2>صياغة شكوى رسمية</h2><p>نص عربي جاهز للنسخ إلى تطبيق My NTRA أو قناة الدعم المناسبة.</p></div><button className="outline-button copy-button" onClick={onCopy}><Clipboard size={16} /> نسخ النص</button></div><textarea className="complaint-text" readOnly value={text} aria-label="نص الشكوى الرسمية" /></section>
     <section className="surface-card export-details"><div className="section-heading"><div><h2>محتويات ملف الإثبات</h2><p>يُجهّز من البيانات المحفوظة محليًا على هذا الجهاز.</p></div><FileCheck2 size={20} className="export-heading-icon" /></div><div className="export-inclusions"><span><Check size={15} /> بيانات الخط ومقدم الخدمة</span><span><Check size={15} /> متوسط السرعة والانقطاعات</span><span><Check size={15} /> سجل أرقام الشكاوى ومدتها</span><span><Check size={15} /> نتائج الفحص بالتوقيت</span><span><Check size={15} /> {photos.length} صورة مؤرخة</span></div><p className="print-hint">سيُفتح مربع الطباعة في المتصفح؛ اختر «حفظ كملف PDF» لتنزيل الملف.</p><div className="ntra-callout"><span><LifeBuoy size={18} /></span><div><strong>التصعيد إلى الجهاز القومي لتنظيم الاتصالات</strong><small>إذا لم تُحل المشكلة بعد التواصل مع مقدم الخدمة، اتصل على الرقم المختصر 155.</small></div><a href="tel:155" aria-label="اتصل بالجهاز القومي لتنظيم الاتصالات على 155">اتصل 155</a></div></section>
-    <section id="print-report" className="print-report" dir="rtl"><header className="print-header"><div><span className="print-brand"><ShieldCheck size={22} /> سند</span><h1>ملف إثبات وتوثيق شكوى خدمات إنترنت</h1><p>تم إعداد هذا الملف من سجلات المستخدم المحفوظة على جهازه.</p></div><time>{dateTime(Date.now())}</time></header><div className="print-profile"><div><small>مقدم الخدمة</small><strong>{profile.provider}</strong></div><div><small>رقم الخط أو الخدمة</small><strong>{profile.lineNumber}</strong></div><div><small>السرعة المتعاقد عليها</small><strong>{profile.subscribedSpeedMbps} ميجابت/ث</strong></div><div><small>صاحب الحساب</small><strong>{profile.ownerName || "غير محدد"}</strong></div></div><h2>ملخص الحالة</h2><p className="print-summary">متوسط السرعة المقاسة: <b>{averageSpeed ? `${averageSpeed.toFixed(1)} ميجابت/ث` : "لا توجد قياسات مسجلة"}</b> · إجمالي الانقطاعات الموثقة: <b>{outageCount}</b> · الشكاوى قيد المتابعة: <b>{open.length}</b></p>
-      <h2>سجل الشكاوى</h2>{tickets.length ? <table><thead><tr><th>رقم الشكوى</th><th>القناة</th><th>تاريخ الفتح</th><th>الحالة</th></tr></thead><tbody>{[...tickets].sort((a, b) => a.openedAt - b.openedAt).map((ticket) => <tr key={ticket.id}><td>{ticket.ticketNumber}</td><td>{channelLabels[ticket.channel]}</td><td>{dateTime(ticket.openedAt)}</td><td>{ticket.status === "resolved" ? "تم الحل" : ticket.status === "closed_unresolved" ? "أُغلقت دون حل" : `مفتوحة · ${elapsedLabel(ticket.openedAt)}`}</td></tr>)}</tbody></table> : <p className="print-empty">لم تُسجل أرقام شكاوى.</p>}
+    <section id="print-report" className="print-report" dir="rtl"><header className="print-header"><div><span className="print-brand"><ShieldCheck size={22} /> سند</span><h1>ملف إثبات وتوثيق شكوى خدمات إنترنت</h1><p>تم إعداد هذا الملف من سجلات المستخدم المحفوظة على جهازه.</p></div><time>{now ? dateTime(now) : "—"}</time></header><div className="print-profile"><div><small>مقدم الخدمة</small><strong>{profile.provider}</strong></div><div><small>رقم الخط أو الخدمة</small><strong>{profile.lineNumber}</strong></div><div><small>السرعة المتعاقد عليها</small><strong>{profile.subscribedSpeedMbps} ميجابت/ث</strong></div><div><small>صاحب الحساب</small><strong>{profile.ownerName || "غير محدد"}</strong></div></div><h2>ملخص الحالة</h2><p className="print-summary">متوسط السرعة المقاسة: <b>{averageSpeed ? `${averageSpeed.toFixed(1)} ميجابت/ث` : "لا توجد قياسات مسجلة"}</b> · إجمالي الانقطاعات الموثقة: <b>{outageCount}</b> · الشكاوى قيد المتابعة: <b>{open.length}</b></p>
+      <h2>سجل الشكاوى</h2>{tickets.length ? <table><thead><tr><th>رقم الشكوى</th><th>القناة</th><th>تاريخ الفتح</th><th>الحالة</th></tr></thead><tbody>{[...tickets].sort((a, b) => a.openedAt - b.openedAt).map((ticket) => <tr key={ticket.id}><td>{ticket.ticketNumber}</td><td>{channelLabels[ticket.channel]}</td><td>{dateTime(ticket.openedAt)}</td><td>{ticket.status === "resolved" ? "تم الحل" : ticket.status === "closed_unresolved" ? "أُغلقت دون حل" : `مفتوحة · ${elapsedLabel(ticket.openedAt, now)}`}</td></tr>)}</tbody></table> : <p className="print-empty">لم تُسجل أرقام شكاوى.</p>}
       <h2>سجل فحوصات الاتصال</h2>{diagnostics.length ? <table><thead><tr><th>التاريخ والوقت</th><th>تنزيل Mbps</th><th>بينج ms</th><th>تذبذب ms</th><th>فقد الحزم</th></tr></thead><tbody>{[...diagnostics].sort((a, b) => a.timestamp - b.timestamp).map((item) => <tr key={item.id}><td>{dateTime(item.timestamp)}</td><td>{item.downloadMbps.toFixed(1)}</td><td>{item.pingMs}</td><td>{item.jitterMs}</td><td>{item.packetLossPercent}٪</td></tr>)}</tbody></table> : <p className="print-empty">لم تُسجل نتائج فحص.</p>}
       <h2>البلاغات والصور المرفقة</h2>{incidents.length ? [...incidents].sort((a, b) => a.createdAt - b.createdAt).map((incident) => <article className="print-incident" key={incident.id}><strong>{incident.customTitle || issueLabels[incident.issueType]}</strong><time>{dateTime(incident.createdAt)}</time>{incident.description && <p>{incident.description}</p>}{incident.photos.length > 0 && <div className="print-photos">{incident.photos.map((photo) => <figure key={photo.id}><img src={photo.watermarkedDataUrl} alt={photo.caption} /><figcaption>{photo.caption} · {dateTime(photo.capturedAt)}</figcaption></figure>)}</div>}</article>) : <p className="print-empty">لم تُسجل بلاغات أو صور.</p>}
       <footer className="print-footer">صيغ هذا الملف محليًا على جهاز المستخدم للمساعدة في تنظيم الأدلة المقدمة للجهات المختصة. لا تُرسل سجلات الخط والصور إلى أي خادم.</footer>
@@ -444,13 +446,14 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
   return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section ref={dialogRef} className="sanad-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header className="modal-header"><div><p className="section-kicker">سجلّك المحلي</p><h2 id="modal-title">{title}</h2></div><button className="small-icon-button" onClick={onClose} aria-label="إغلاق النافذة"><X size={18} /></button></header>{children}</section></div>;
 }
 
-function buildComplaint(profile: LineProfile | undefined, averageSpeed: number, diagnostics: DiagnosticLog[], incidents: IncidentReport[], tickets: SupportTicket[]) {
+function buildComplaint(profile: LineProfile | undefined, averageSpeed: number, diagnostics: DiagnosticLog[], incidents: IncidentReport[], tickets: SupportTicket[], now: number) {
   if (!profile) return "";
   const drops = incidents.filter((item) => item.issueType === "unstable" || item.issueType === "dead_line").length;
   const ticketList = tickets.length ? tickets.map((ticket) => `${ticket.ticketNumber} (${shortDate(ticket.openedAt)})`).join("، ") : "لا توجد أرقام شكاوى مسجلة حتى الآن";
   const speedLine = averageSpeed ? `وقد بلغ متوسط السرعة المسجل ${averageSpeed.toFixed(1)} ميجابت/ث من أصل ${profile.subscribedSpeedMbps} ميجابت/ث، أي نحو ${Math.round(averageSpeed / profile.subscribedSpeedMbps * 100)}٪ من السرعة المتعاقد عليها.` : `ولم يتوفر متوسط سرعة مقاس بعد؛ تم تسجيل ${diagnostics.length} فحص اتصال.`;
-  const ticketDurations = tickets.filter((item) => item.status !== "resolved").map((item) => `الشكوى ${item.ticketNumber} مفتوحة منذ ${elapsedLabel(item.openedAt)}`);
-  return `السادة/ الجهاز القومي لتنظيم الاتصالات،\nتحية طيبة وبعد،\n\nأتقدم لسيادتكم بشكوى بخصوص خدمة الإنترنت المقدمة من شركة ${profile.provider} للخط رقم ${profile.lineNumber}${profile.ownerName ? ` باسم ${profile.ownerName}` : ""}.\n\nالسرعة المتعاقد عليها هي ${profile.subscribedSpeedMbps} ميجابت/ث. ${speedLine} وقد وثّقت ${drops} بلاغات عن انقطاع أو تقطيع الخدمة، بالإضافة إلى ${diagnostics.length} فحوصات اتصال مسجلة بالتاريخ والوقت.\n\nتواصلت مع مقدم الخدمة بالأرقام التالية: ${ticketList}.${ticketDurations.length ? ` وما زالت دون حل: ${ticketDurations.join("؛ ")}.` : ""}\n\nأرجو التكرم بفحص جودة الخدمة ومراجعة سجلات الشركة، واتخاذ اللازم لمعالجة المشكلة وإفادتي بالنتيجة. أرفق لسيادتكم سجل القياسات والبلاغات والصور المؤرخة المتاحة.\n\nوتفضلوا بقبول فائق الاحترام.\n\nمقدم الشكوى: ${profile.ownerName || "................................"}\nرقم التواصل: ${profile.lineNumber}\nالتاريخ: ${new Intl.DateTimeFormat("ar-EG", { dateStyle: "long" }).format(new Date())}`;
+  const ticketDurations = tickets.filter((item) => item.status !== "resolved").map((item) => `الشكوى ${item.ticketNumber} مفتوحة منذ ${elapsedLabel(item.openedAt, now)}`);
+  const complaintDate = now ? new Intl.DateTimeFormat("ar-EG", { dateStyle: "long" }).format(new Date(now)) : "—";
+  return `السادة/ الجهاز القومي لتنظيم الاتصالات،\nتحية طيبة وبعد،\n\nأتقدم لسيادتكم بشكوى بخصوص خدمة الإنترنت المقدمة من شركة ${profile.provider} للخط رقم ${profile.lineNumber}${profile.ownerName ? ` باسم ${profile.ownerName}` : ""}.\n\nالسرعة المتعاقد عليها هي ${profile.subscribedSpeedMbps} ميجابت/ث. ${speedLine} وقد وثّقت ${drops} بلاغات عن انقطاع أو تقطيع الخدمة، بالإضافة إلى ${diagnostics.length} فحوصات اتصال مسجلة بالتاريخ والوقت.\n\nتواصلت مع مقدم الخدمة بالأرقام التالية: ${ticketList}.${ticketDurations.length ? ` وما زالت دون حل: ${ticketDurations.join("؛ ")}.` : ""}\n\nأرجو التكرم بفحص جودة الخدمة ومراجعة سجلات الشركة، واتخاذ اللازم لمعالجة المشكلة وإفادتي بالنتيجة. أرفق لسيادتكم سجل القياسات والبلاغات والصور المؤرخة المتاحة.\n\nوتفضلوا بقبول فائق الاحترام.\n\nمقدم الشكوى: ${profile.ownerName || "................................"}\nرقم التواصل: ${profile.lineNumber}\nالتاريخ: ${complaintDate}`;
 }
 
 async function watermarkPhoto(file: File, profile: LineProfile, issue: string, category: EvidencePhoto["category"]): Promise<EvidencePhoto> {
