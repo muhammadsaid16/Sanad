@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
-  Activity,
   AlertTriangle,
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -10,7 +9,6 @@ import {
   Clock3,
   FileImage,
   FileText,
-  Gauge,
   Home,
   LoaderCircle,
   LockKeyhole,
@@ -61,6 +59,8 @@ import {
 import { Onboarding } from "./components/Onboarding";
 import { PrintReport } from "./components/PrintReport";
 import { ProviderLogo } from "./components/ProviderLogo";
+import { DesignVariants, type DesignVariant } from "./components/DesignVariants";
+import { DashboardV3 } from "./components/DashboardV3";
 
 type View = "home" | "evidence" | "tickets" | "export" | "settings";
 const EMPTY_DIAGNOSTICS: DiagnosticLog[] = [];
@@ -75,6 +75,12 @@ function initialViewFromPath(): View {
   if (path === "/evidence") return "evidence";
   if (path === "/settings") return "settings";
   return "home";
+}
+
+function designVariantFromPath(): DesignVariant | null {
+  if (typeof window === "undefined") return null;
+  const match = window.location.pathname.match(/^\/(v1|v2|v3)\/?$/);
+  return match ? (match[1] as DesignVariant) : null;
 }
 
 function readStoredLineId(): string {
@@ -200,9 +206,7 @@ export function App() {
   const closeModal = useCallback(() => setModal(null), []);
 
   const averageSpeed = useMemo(() => computeAverageSpeed(diagnostics), [diagnostics]);
-  const latestSpeedTest = diagnostics.find((d) => d.downloadMbps > 0);
   const escalationCount = tickets.filter((t) => isTicketEscalatable(t, now)).length;
-  const openTicketsCount = tickets.filter((t) => t.status !== "resolved").length;
   const accent = activeProfile ? PROVIDER_META[activeProfile.provider].accent : "#71d9b2";
 
   const complaintText = useMemo(
@@ -217,14 +221,8 @@ export function App() {
     [activeProfile, diagnostics, incidents, tickets, now]
   );
 
-  const timeline = useMemo(() => {
-    const items = [
-      ...diagnostics.map((d) => ({ kind: "diagnostic" as const, timestamp: d.timestamp, item: d })),
-      ...incidents.map((i) => ({ kind: "incident" as const, timestamp: i.createdAt, item: i })),
-      ...tickets.map((t) => ({ kind: "ticket" as const, timestamp: t.openedAt, item: t })),
-    ];
-    return items.sort((a, b) => b.timestamp - a.timestamp);
-  }, [diagnostics, incidents, tickets]);
+  const designVariant = designVariantFromPath();
+  if (designVariant) return <DesignVariants variant={designVariant} />;
 
   async function handleSaveProfile(data: Omit<LineProfile, "id" | "createdAt">) {
     const profile: LineProfile = { ...data, id: createId(), createdAt: Date.now() };
@@ -392,10 +390,6 @@ export function App() {
     return <Onboarding onSubmit={handleSaveProfile} />;
   }
 
-  const speedPct = averageSpeed
-    ? Math.min(100, Math.round((averageSpeed / Math.max(activeProfile.subscribedSpeedMbps, 1)) * 100))
-    : 0;
-
   const navItems: { id: View; label: string; icon: typeof Home; badge?: number }[] = [
     { id: "home", label: "الرئيسية", icon: Home },
     { id: "evidence", label: "السجل", icon: FileImage },
@@ -406,7 +400,7 @@ export function App() {
 
   return (
     <>
-      <div className="app-shell min-h-screen bg-[#0b121b] text-[#eff5f8] pb-24 md:pb-8 md:pr-64" dir="rtl">
+      <div className="app-shell app-v3 min-h-screen bg-[#0b121b] text-[#eff5f8] md:pb-8 md:pr-64" dir="rtl">
         <a className="app-skip-link" href="#main-content">تخطَّ إلى المحتوى</a>
         {/* Desktop Right Rail */}
         <aside aria-label="القائمة الرئيسية" className="hidden md:flex fixed inset-y-0 right-0 w-64 flex-col border-l border-[#263849] bg-[#0f1924] p-4">
@@ -456,6 +450,8 @@ export function App() {
                   type="button"
                   onClick={() => navigateTo(id)}
                   aria-current={current ? "page" : undefined}
+                  aria-label={label}
+                  title={label}
                   className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition cursor-pointer ${
                     current
                       ? "bg-[#19283a] text-white border border-[#2e455b]"
@@ -464,7 +460,7 @@ export function App() {
                 >
                   <span className="flex items-center gap-2.5">
                     <Icon size={18} style={current ? { color: accent } : undefined} />
-                    {label}
+                    <span className="app-v3-nav-label">{label}</span>
                   </span>
                   {badge ? (
                     <span className="rounded-full bg-[#f26472] px-2 py-0.5 text-[11px] font-bold text-white">
@@ -516,6 +512,24 @@ export function App() {
         </header>
 
         <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl p-4 sm:p-6 space-y-6">
+          <div className="app-v3-toolbar">
+            <span className={`app-v3-connection ${isOnline ? "is-online" : "is-offline"}`}>
+              <i /> {isOnline ? "محفوظ محلياً على جهازك" : "غير متصل بالإنترنت"}
+            </span>
+            <div>
+              <label htmlFor="desktop-active-line">الخط النشط</label>
+              <select
+                id="desktop-active-line"
+                value={activeProfile.id}
+                onChange={(event) => setActiveId(event.target.value)}
+              >
+                {profiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>{profile.label} · {profile.provider}</option>
+                ))}
+              </select>
+              <button type="button" onClick={() => setModal("profile")} aria-label="إضافة خط جديد" title="إضافة خط جديد"><Plus size={17} aria-hidden="true" /></button>
+            </div>
+          </div>
           {!isOnline && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-[#f26472]/50 bg-[#f26472]/10 px-4 py-2.5 text-xs text-[#ffb3ba]">
               <span className="flex items-center gap-2">
@@ -541,254 +555,24 @@ export function App() {
             </div>
           )}
 
-          {/* Active line overview */}
-          {view === "home" && <section aria-labelledby="overview-title" className="home-summary rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <span id="overview-title" className="home-summary-kicker">نظرة عامة على الخط</span>
-                <div className="flex items-center gap-2">
-                  <span className="home-provider" style={{ borderColor: accent }}>
-                    <ProviderLogo provider={activeProfile.provider} className="home-provider-logo" />
-                    {activeProfile.provider}
-                  </span>
-                  <h1 className="text-lg sm:text-xl font-bold">{activeProfile.label}</h1>
-                </div>
-                <p className="text-xs text-[#9aabb9]" dir="ltr">
-                  {activeProfile.lineNumber} · باقة {activeProfile.subscribedSpeedMbps} Mbps
-                  {activeProfile.ownerName ? ` · ${activeProfile.ownerName}` : ""}
-                </p>
-              </div>
-
-              {escalationCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => navigateTo("tickets")}
-                  className="flex items-center gap-1.5 rounded-xl border border-[#f26472]/50 bg-[#f26472]/15 px-3 py-1.5 text-xs font-bold text-[#ff9aa4] cursor-pointer"
-                >
-                  <AlertTriangle size={15} />
-                  {escalationCount} شكوى جاهزة للتصعيد لـ NTRA (155)
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-[#263849] bg-[#0f1924] p-3">
-                <span className="text-[11px] text-[#9aabb9] block">آخر سرعة مقاسة</span>
-                <strong className="text-lg font-bold mt-0.5 block">
-                  {latestSpeedTest ? `${latestSpeedTest.downloadMbps} Mbps` : "—"}
-                </strong>
-                <span className="text-[11px] text-[#9aabb9]">
-                  {latestSpeedTest ? `بينج ${latestSpeedTest.pingMs} ms` : "لم يُجرَ فحص"}
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-[#263849] bg-[#0f1924] p-3">
-                <span className="text-[11px] text-[#9aabb9] block">متوسط الالتزام بالباقة</span>
-                <strong className="text-lg font-bold mt-0.5 block">
-                  {averageSpeed ? `${speedPct}٪` : "—"}
-                </strong>
-                <span className="text-[11px] text-[#9aabb9]">
-                  {averageSpeed
-                    ? `${averageSpeed.toFixed(1)} من ${activeProfile.subscribedSpeedMbps} Mbps`
-                    : "يُحسب بعد أول فحص"}
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-[#263849] bg-[#0f1924] p-3">
-                <span className="text-[11px] text-[#9aabb9] block">البلاغات والصور</span>
-                <strong className="text-lg font-bold mt-0.5 block">{incidents.length}</strong>
-                <span className="text-[11px] text-[#9aabb9]">مؤرخة بعلامة مائية</span>
-              </div>
-
-              <div className="rounded-xl border border-[#263849] bg-[#0f1924] p-3">
-                <span className="text-[11px] text-[#9aabb9] block">الشكاوى المفتوحة</span>
-                <strong className="text-lg font-bold mt-0.5 block">{openTicketsCount}</strong>
-                <span className="text-[11px] text-[#9aabb9]">
-                  من إجمالي {tickets.length} شكوى
-                </span>
-              </div>
-            </div>
-          </section>}
-
-          {/* HOME VIEW */}
           {view === "home" && (
-            <>
-              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <button
-                  type="button"
-                  onClick={handleRunTest}
-                  disabled={isTesting}
-                  className="flex items-center gap-3 rounded-2xl border border-[#263849] bg-[#142130] p-4 text-right hover:border-[#71d9b2] transition cursor-pointer disabled:opacity-60"
-                >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#71d9b2]/15 text-[#71d9b2]">
-                    {isTesting ? <LoaderCircle size={22} className="animate-spin" /> : <Gauge size={22} />}
-                  </span>
-                  <div>
-                    <strong className="block text-sm">
-                      {isTesting ? "جارٍ الفحص..." : "فحص السرعة والبينج"}
-                    </strong>
-                    <span className="text-xs text-[#9aabb9]">قياس وحفظ تلقائي بالوقت</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setModal("incident")}
-                  className="flex items-center gap-3 rounded-2xl border border-[#263849] bg-[#142130] p-4 text-right hover:border-[#71d9b2] transition cursor-pointer"
-                >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#ff9d45]/15 text-[#ff9d45]">
-                    <FileImage size={22} />
-                  </span>
-                  <div>
-                    <strong className="block text-sm">سجّل فصلة / صورة</strong>
-                    <span className="text-xs text-[#9aabb9]">دمغ التاريخ على صور الراوتر</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setModal("ticket")}
-                  className="flex items-center gap-3 rounded-2xl border border-[#263849] bg-[#142130] p-4 text-right hover:border-[#71d9b2] transition cursor-pointer"
-                >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#a18aff]/15 text-[#a18aff]">
-                    <Ticket size={22} />
-                  </span>
-                  <div>
-                    <strong className="block text-sm">أضف رقم شكوى</strong>
-                    <span className="text-xs text-[#9aabb9]">متابعة 48 ساعة للتصعيد</span>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => navigateTo("export")}
-                  className="flex items-center gap-3 rounded-2xl border border-[#263849] bg-[#142130] p-4 text-right hover:border-[#71d9b2] transition cursor-pointer"
-                >
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#71d9b2]/15 text-[#71d9b2]">
-                    <FileText size={22} />
-                  </span>
-                  <div>
-                    <strong className="block text-sm">ملف الشكوى PDF</strong>
-                    <span className="text-xs text-[#9aabb9]">نسخ الشكوى + محضر رسمي</span>
-                  </div>
-                </button>
-              </section>
-
-              <section className="rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h2 className="font-bold text-base">الخط الزمني للأدلة ({timeline.length})</h2>
-                  <button
-                    type="button"
-                    onClick={handleLogInstantOutage}
-                    className="rounded-lg border border-[#f26472]/40 bg-[#f26472]/10 px-3 py-1.5 text-xs font-semibold text-[#ff9aa4] hover:bg-[#f26472]/20 cursor-pointer"
-                  >
-                    + تسجيل انقطاع كامل الآن
-                  </button>
-                </div>
-
-                {!timeline.length ? (
-                  <p className="text-sm text-[#9aabb9] py-6 text-center">
-                    لا توجد سجلات لهذا الخط بعد. ابدأ بفحص السرعة أو توثيق أول مشكلة.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {timeline.slice(0, 15).map((entry) => {
-                      if (entry.kind === "diagnostic") {
-                        const d = entry.item;
-                        return (
-                          <div
-                            key={`d-${d.id}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#263849] bg-[#0f1924] px-4 py-3 text-sm"
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <Activity
-                                size={17}
-                                className={d.isOfflineOutage ? "text-[#f26472]" : "text-[#71d9b2]"}
-                              />
-                              <div>
-                                <strong>
-                                  {d.isOfflineOutage
-                                    ? "انقطاع كامل للاتصال"
-                                    : `سرعة ${d.downloadMbps} Mbps · بينج ${d.pingMs} ms`}
-                                </strong>
-                                <span className="block text-xs text-[#9aabb9]">
-                                  تذبذب {d.jitterMs} ms · فقد {d.packetLossPercent}٪
-                                  {d.note ? ` · ${d.note}` : ""}
-                                </span>
-                              </div>
-                            </div>
-                            <span className="text-xs text-[#9aabb9]">
-                              {formatDateTime(d.timestamp)}
-                            </span>
-                          </div>
-                        );
-                      }
-
-                      if (entry.kind === "incident") {
-                        const inc = entry.item;
-                        return (
-                          <div
-                            key={`i-${inc.id}`}
-                            className="rounded-xl border border-[#263849] bg-[#0f1924] px-4 py-3 space-y-2"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <strong className="text-sm text-[#ff9d45]">
-                                {inc.issueType === "custom"
-                                  ? inc.customTitle || "مشكلة مخصصة"
-                                  : ISSUE_LABELS[inc.issueType]}
-                              </strong>
-                              <span className="text-xs text-[#9aabb9]">
-                                {formatDateTime(inc.createdAt)}
-                              </span>
-                            </div>
-                            {inc.description && (
-                              <p className="text-xs text-[#d4e0e8]">{inc.description}</p>
-                            )}
-                            {inc.photos.length > 0 && (
-                              <div className="flex flex-wrap gap-2 pt-1">
-                                {inc.photos.map((photo) => (
-                                  <img
-                                    key={photo.id}
-                                    src={photo.watermarkedDataUrl}
-                                    alt={photo.caption}
-                                    className="h-20 w-28 rounded-lg object-cover border border-[#263849]"
-                                  />
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      }
-
-                      const t = entry.item;
-                      const escalatable = isTicketEscalatable(t, now);
-                      return (
-                        <div
-                          key={`t-${t.id}`}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#263849] bg-[#0f1924] px-4 py-3 text-sm"
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <Ticket size={17} className="text-[#a18aff]" />
-                            <div>
-                              <strong dir="ltr">شكوى #{t.ticketNumber}</strong>
-                              <span className="block text-xs text-[#9aabb9]">
-                                {CHANNEL_LABELS[t.channel]} · {TICKET_STATUS_LABELS[t.status]} ·{" "}
-                                {elapsedLabel(t.openedAt, now)}
-                              </span>
-                            </div>
-                          </div>
-                          {escalatable && (
-                            <span className="rounded-md bg-[#f26472]/20 px-2 py-0.5 text-[11px] font-bold text-[#ff9aa4]">
-                              جاهز للتصعيد لـ NTRA
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            </>
+            <DashboardV3
+              profile={activeProfile}
+              diagnostics={diagnostics}
+              incidents={incidents}
+              tickets={tickets}
+              averageSpeed={averageSpeed}
+              now={now}
+              isOnline={isOnline}
+              isTesting={isTesting}
+              onRunTest={() => void handleRunTest()}
+              onLogOutage={() => void handleLogInstantOutage()}
+              onAddIncident={() => setModal("incident")}
+              onAddTicket={() => setModal("ticket")}
+              onOpenEvidence={() => navigateTo("evidence")}
+              onOpenTickets={() => navigateTo("tickets")}
+              onOpenExport={() => navigateTo("export")}
+            />
           )}
 
           {/* EVIDENCE VIEW */}
