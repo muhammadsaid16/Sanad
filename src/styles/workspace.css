@@ -1,0 +1,475 @@
+/* Sanad workspace design system */
+:root {
+  --sanad-bg: #08121b;
+  --sanad-surface: #111d29;
+  --sanad-surface-raised: #172635;
+  --sanad-field: #0b151f;
+  --sanad-border: #304556;
+  --sanad-text: #eff6f7;
+  --sanad-muted: #b1c1c9;
+  --sanad-subtle: #95a8b2;
+  --sanad-accent: #71d9b2;
+  --sanad-accent-soft: rgba(113, 217, 178, 0.12);
+  --sanad-danger: #ff8794;
+}
+
+html {
+  background: var(--sanad-bg);
+  scroll-padding-top: 24px;
+}
+
+body {
+  min-width: 320px;
+  background: var(--sanad-bg);
+  color: var(--sanad-text);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button,
+a,
+input,
+select,
+textarea,
+[tabindex]:not([tabindex="-1"]) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(button, a, input, select, textarea, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid #a2ffe4;
+  outline-offset: 3px;
+}
+
+.app-shell {
+  --app-accent: var(--sanad-accent);
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  color: var(--sanad-text);
+  background:
+    radial-gradient(ellipse at 58% -18%, rgba(36, 112, 105, 0.14), transparent 42rem),
+    var(--sanad-bg);
+}
+
+.app-shell > aside {
+  z-index: 40;
+  border-color: rgba(134, 166, 183, 0.18);
+  background: linear-gradient(180deg, #111e2a 0%, #0d1823 100%);
+  box-shadow: -18px 0 54px rgba(0, 0, 0, 0.19);
+}
+
+.app-shell > aside > div:first-child {
+  min-height: 56px;
+  padding-inline: 8px;
+}
+
+.app-shell > aside button {
+  min-height: 44px;
+}
+
+.app-shell > aside nav button {
+  min-height: 46px;
+  border-radius: 12px;
+}
+
+.app-shell > aside nav button[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--app-accent) 42%, transparent);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--app-accent) 13%, #162536), #182638);
+  box-shadow: inset -2px 0 var(--app-accent);
+}
+
+.app-shell main {
+  width: 100%;
+  max-width: 74rem;
+  padding-top: 30px;
+  padding-bottom: 32px;
+}
+
+.app-shell main section.rounded-2xl,
+.app-shell main article.rounded-2xl {
+  border-color: rgba(111, 142, 161, 0.22);
+  background-image: linear-gradient(145deg, rgba(113, 217, 178, 0.025), transparent 42%);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.025), 0 14px 36px rgba(0, 0, 0, 0.1);
+}
+
+.app-shell main section.home-summary {
+  position: relative;
+  overflow: hidden;
+  padding: 24px;
+  border-color: rgba(113, 217, 178, 0.27);
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(43, 159, 130, 0.13), transparent 34rem),
+    linear-gradient(150deg, #142536, #101c28 82%);
+}
+
+.home-summary-kicker {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--sanad-accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.home-provider {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid;
+  border-radius: 11px;
+  color: var(--sanad-text);
+  background: rgba(8, 18, 27, 0.72);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.home-provider-logo {
+  width: 25px;
+  height: 25px;
+  object-fit: contain;
+}
+
+.settings-provider-logo {
+  display: inline-flex;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(134, 166, 183, 0.2);
+  border-radius: 11px;
+  background: #101b26;
+}
+
+.app-shell main section:not(.home-summary) > div > h2,
+.app-shell main section:not(.home-summary) > div > div > h2,
+.app-shell main section:not(.home-summary) > h2 {
+  letter-spacing: -0.015em;
+}
+
+.app-shell main button {
+  min-height: 44px;
+  touch-action: manipulation;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease, opacity 160ms ease;
+}
+
+.app-shell main button:hover:not(:disabled) {
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.12);
+}
+
+.app-shell main button:active:not(:disabled),
+.app-shell > aside nav button:active {
+  opacity: 0.84;
+}
+
+.app-shell main button:disabled {
+  cursor: wait;
+}
+
+.app-shell main input,
+.app-shell main select,
+.app-shell main textarea,
+.sanad-dialog input,
+.sanad-dialog select,
+.sanad-dialog textarea {
+  min-height: 44px;
+  border-color: #344b5d;
+  background-color: var(--sanad-field);
+  color: var(--sanad-text);
+}
+
+.app-shell main input::placeholder,
+.app-shell main textarea::placeholder,
+.sanad-dialog input::placeholder,
+.sanad-dialog textarea::placeholder {
+  color: #91a5af;
+  opacity: 1;
+}
+
+.app-shell main textarea,
+.sanad-dialog textarea {
+  min-height: 104px;
+  line-height: 1.8;
+}
+
+.app-shell main table {
+  min-width: 620px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.app-shell main table th {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  font-weight: 650;
+}
+
+.app-shell main table td {
+  padding-top: 13px;
+  padding-bottom: 13px;
+}
+
+.app-shell main [class*="overflow-x-auto"] {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+  scrollbar-color: #466073 transparent;
+}
+
+.app-mobile-header {
+  z-index: 45;
+  min-height: 58px;
+  padding-top: max(10px, env(safe-area-inset-top));
+  background: rgba(14, 25, 36, 0.94);
+}
+
+.app-add-line {
+  width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-bottom-nav {
+  min-height: 68px;
+  padding-bottom: max(6px, env(safe-area-inset-bottom));
+  border-color: rgba(134, 166, 183, 0.2);
+  background: rgba(14, 25, 36, 0.96);
+  box-shadow: 0 -12px 36px rgba(0, 0, 0, 0.19);
+}
+
+.app-bottom-nav button {
+  min-width: 0;
+  min-height: 54px;
+  gap: 0;
+  position: relative;
+  border-radius: 10px 10px 0 0;
+}
+
+.app-bottom-nav button[aria-current="page"]::before {
+  position: absolute;
+  top: 0;
+  width: 28px;
+  height: 2px;
+  border-radius: 99px;
+  background: var(--app-accent);
+  content: "";
+}
+
+.app-skip-link {
+  position: fixed;
+  z-index: 60;
+  top: 10px;
+  right: 10px;
+  transform: translateY(-160%);
+  padding: 10px 14px;
+  border-radius: 10px;
+  color: #071c16;
+  background: var(--sanad-accent);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.app-skip-link:focus {
+  transform: translateY(0);
+}
+
+.sanad-dialog {
+  border-color: rgba(125, 160, 180, 0.3);
+  background: linear-gradient(155deg, #172839, #101d2a 76%);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.58), inset 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.sanad-dialog button {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+
+@media (min-width: 768px) {
+  .app-shell {
+    padding-bottom: 32px;
+  }
+}
+
+@media (max-width: 767px) {
+  .app-shell {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom));
+  }
+
+  .app-shell main {
+    padding-top: 18px;
+    padding-inline: 16px;
+  }
+
+  .app-shell main .home-summary {
+    padding: 18px;
+  }
+
+  .app-shell main section.rounded-2xl,
+  .app-shell main article.rounded-2xl {
+    border-radius: 17px;
+  }
+
+  .app-mobile-header select {
+    max-width: min(48vw, 220px);
+    min-width: 0;
+    min-height: 44px;
+    text-overflow: ellipsis;
+  }
+
+}
+
+@media (max-width: 380px) {
+  .app-shell main {
+    padding-inline: 12px;
+  }
+
+  .app-mobile-header {
+    padding-inline: 12px;
+  }
+
+  .app-mobile-header select {
+    max-width: 42vw;
+    font-size: 11px;
+  }
+
+  .app-bottom-nav button {
+    font-size: 10px;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+
+  .app-shell {
+    display: none !important;
+  }
+
+  .print-report {
+    display: block !important;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .print-header {
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+
+  .print-kicker {
+    font-size: 11px;
+    color: #475569;
+    margin-bottom: 4px;
+  }
+
+  .print-header h1 {
+    font-size: 20px;
+    font-weight: 700;
+    margin: 0;
+  }
+
+  .print-meta {
+    margin-top: 4px;
+    color: #334155;
+    font-size: 11px;
+  }
+
+  .print-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .print-box {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+
+  .print-box span {
+    display: block;
+    font-size: 10px;
+    color: #475569;
+  }
+
+  .print-box strong {
+    font-size: 15px;
+  }
+
+  .print-section {
+    margin-bottom: 16px;
+  }
+
+  .print-section h2 {
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 4px;
+  }
+
+  .print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11px;
+  }
+
+  .print-table th,
+  .print-table td {
+    border: 1px solid #cbd5e1;
+    padding: 5px 7px;
+    text-align: right;
+  }
+
+  .print-table th {
+    background: #f1f5f9;
+    font-weight: 700;
+  }
+
+  .print-photos {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .print-photo-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    padding: 6px;
+    break-inside: avoid;
+  }
+
+  .print-photo-card img {
+    width: 100%;
+    max-height: 220px;
+    object-fit: contain;
+    display: block;
+  }
+
+  .print-photo-card figcaption {
+    margin-top: 4px;
+    font-size: 10px;
+    color: #334155;
+  }
+}

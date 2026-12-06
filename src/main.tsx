@@ -3,6 +3,10 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
+import "./styles/setup.css";
+import "./styles/workspace.css";
+import "./styles/design-variants.css";
+import "./styles/selected-v3.css";
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

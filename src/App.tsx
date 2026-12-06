@@ -1,23 +1,14 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useLiveQuery } from "dexie-react-hooks";
+import { useCallback, useEffect, useState } from "react";
 import {
-  AlertTriangle,
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  Check,
-  Clipboard,
-  Clock3,
   FileImage,
   FileText,
   Home,
   LoaderCircle,
   LockKeyhole,
   Plus,
-  Printer,
   Settings2,
   ShieldCheck,
   Ticket,
-  Trash2,
   WifiOff,
 } from "lucide-react";
 import {
@@ -25,8 +16,7 @@ import {
   exportSanadBackup,
   restoreSanadBackup,
   sanadDb,
-  type DiagnosticLog,
-  type IncidentReport,
+  type EvidencePhoto,
   type IssueType,
   type LineProfile,
   type PhotoCategory,
@@ -35,21 +25,12 @@ import {
   type TicketStatus,
 } from "./db/sanad";
 import {
-  CHANNEL_LABELS,
   ISSUE_LABELS,
   PROVIDER_META,
-  TICKET_STATUS_LABELS,
   createId,
-  formatDateTime,
 } from "./lib/constants";
-import {
-  buildComplaintText,
-  computeAverageSpeed,
-  elapsedLabel,
-  isTicketEscalatable,
-} from "./lib/complaint";
 import { runConnectionDiagnostic } from "./lib/diagnostics";
-import { watermarkPhoto } from "./lib/watermark";
+import { validatePhotoFiles, watermarkPhoto } from "./lib/watermark";
 import {
   IncidentModalForm,
   Modal,
@@ -58,14 +39,15 @@ import {
 } from "./components/Modals";
 import { Onboarding } from "./components/Onboarding";
 import { PrintReport } from "./components/PrintReport";
-import { ProviderLogo } from "./components/ProviderLogo";
 import { DesignVariants, type DesignVariant } from "./components/DesignVariants";
 import { DashboardV3 } from "./components/DashboardV3";
+import { useWorkspaceData } from "./hooks/useWorkspaceData";
+import { EvidenceView } from "./components/workspace/EvidenceView";
+import { TicketsView } from "./components/workspace/TicketsView";
+import { ExportView } from "./components/workspace/ExportView";
+import { SettingsView } from "./components/workspace/SettingsView";
 
 type View = "home" | "evidence" | "tickets" | "export" | "settings";
-const EMPTY_DIAGNOSTICS: DiagnosticLog[] = [];
-const EMPTY_INCIDENTS: IncidentReport[] = [];
-const EMPTY_TICKETS: SupportTicket[] = [];
 
 function initialViewFromPath(): View {
   if (typeof window === "undefined") return "home";
@@ -102,15 +84,6 @@ function writeStoredLineId(id: string): void {
 }
 
 export function App() {
-  const profileQuery = useLiveQuery(
-    () =>
-      sanadDb.profiles
-        .toArray()
-        .then((rows) => rows.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))),
-    []
-  );
-  const profiles = profileQuery ?? [];
-
   const [activeId, setActiveId] = useState<string>(readStoredLineId);
   const [view, setView] = useState<View>(initialViewFromPath);
   const [modal, setModal] = useState<"profile" | "incident" | "ticket" | null>(null);
@@ -131,48 +104,8 @@ export function App() {
     }
   }, []);
 
-  const activeProfile = profiles.find((p) => p.id === activeId) ?? profiles[0];
-  const lineId = activeProfile?.id;
-
-  const diagnostics =
-    useLiveQuery(
-      () =>
-        lineId
-          ? sanadDb.diagnostics
-              .where("lineId")
-              .equals(lineId)
-              .toArray()
-              .then((rows) => rows.sort((a, b) => b.timestamp - a.timestamp))
-          : EMPTY_DIAGNOSTICS,
-      [lineId]
-    ) ?? EMPTY_DIAGNOSTICS;
-
-  const incidents =
-    useLiveQuery(
-      () =>
-        lineId
-          ? sanadDb.incidents
-              .where("lineId")
-              .equals(lineId)
-              .toArray()
-              .then((rows) => rows.sort((a, b) => b.createdAt - a.createdAt))
-          : EMPTY_INCIDENTS,
-      [lineId]
-    ) ?? EMPTY_INCIDENTS;
-
-  const tickets =
-    useLiveQuery(
-      () =>
-        lineId
-          ? sanadDb.tickets
-              .where("lineId")
-              .equals(lineId)
-              .toArray()
-              .then((rows) => rows.sort((a, b) => b.openedAt - a.openedAt))
-          : EMPTY_TICKETS,
-      [lineId]
-    ) ?? EMPTY_TICKETS;
-
+  const { profileQuery, profiles, activeProfile, diagnostics, incidents, tickets, averageSpeed, escalationCount, complaintText } =
+    useWorkspaceData(activeId, now);
   useEffect(() => {
     const onOnline = () => setIsOnline(navigator.onLine);
     window.addEventListener("online", onOnline);
@@ -205,21 +138,7 @@ export function App() {
 
   const closeModal = useCallback(() => setModal(null), []);
 
-  const averageSpeed = useMemo(() => computeAverageSpeed(diagnostics), [diagnostics]);
-  const escalationCount = tickets.filter((t) => isTicketEscalatable(t, now)).length;
   const accent = activeProfile ? PROVIDER_META[activeProfile.provider].accent : "#71d9b2";
-
-  const complaintText = useMemo(
-    () =>
-      buildComplaintText({
-        profile: activeProfile,
-        diagnostics,
-        incidents,
-        tickets,
-        now,
-      }),
-    [activeProfile, diagnostics, incidents, tickets, now]
-  );
 
   const designVariant = designVariantFromPath();
   if (designVariant) return <DesignVariants variant={designVariant} />;
@@ -242,10 +161,10 @@ export function App() {
       setToast(
         result.isOfflineOutage
           ? "تعذر الوصول للإنترنت — تم تسجيل حالة انقطاع مؤرخة."
-          : `السرعة ${result.downloadMbps} Mbps · البينج ${result.pingMs}ms`
+          : `سرعة التنزيل التقديرية ${result.downloadMbps} Mbps · زمن استجابة HTTP ${result.pingMs}ms`
       );
     } catch {
-      setToast("حدث خطأ أثناء حفظ الفحص.");
+      setToast("تعذر إكمال الفحص أو حفظ نتيجته.");
     } finally {
       setIsTesting(false);
     }
@@ -253,18 +172,22 @@ export function App() {
 
   async function handleLogInstantOutage() {
     if (!activeProfile) return;
-    await sanadDb.diagnostics.add({
-      id: createId(),
-      lineId: activeProfile.id,
-      timestamp: Date.now(),
-      downloadMbps: 0,
-      pingMs: 0,
-      jitterMs: 0,
-      packetLossPercent: 100,
-      isOfflineOutage: true,
-      note: "تسجيل انقطاع كامل يدوي",
-    });
-    setToast("تم توثيق انقطاع كامل بالوقت والتاريخ.");
+    try {
+      await sanadDb.diagnostics.add({
+        id: createId(),
+        lineId: activeProfile.id,
+        timestamp: Date.now(),
+        downloadMbps: 0,
+        pingMs: 0,
+        jitterMs: 0,
+        packetLossPercent: 0,
+        isOfflineOutage: true,
+        note: "تسجيل انقطاع كامل يدوي",
+      });
+      setToast("تم توثيق انقطاع كامل بالوقت والتاريخ.");
+    } catch {
+      setToast("تعذر حفظ الانقطاع على هذا الجهاز.");
+    }
   }
 
   async function handleSaveIncident(data: {
@@ -275,20 +198,27 @@ export function App() {
     files: File[];
   }) {
     if (!activeProfile) return;
+    const fileError = validatePhotoFiles(data.files);
+    if (fileError) throw new Error(fileError);
     const issueLabel =
       data.issueType === "custom" ? data.title || "مشكلة مخصصة" : ISSUE_LABELS[data.issueType];
-    const photos = await Promise.all(
-      data.files.map((file) => watermarkPhoto(file, activeProfile, issueLabel, data.category))
-    );
-    await sanadDb.incidents.add({
-      id: createId(),
-      lineId: activeProfile.id,
-      issueType: data.issueType,
-      customTitle: data.issueType === "custom" ? data.title : undefined,
-      description: data.description.trim(),
-      photos,
-      createdAt: Date.now(),
-    });
+    const photos: EvidencePhoto[] = [];
+    for (const file of data.files) {
+      photos.push(await watermarkPhoto(file, activeProfile, issueLabel, data.category));
+    }
+    try {
+      await sanadDb.incidents.add({
+        id: createId(),
+        lineId: activeProfile.id,
+        issueType: data.issueType,
+        customTitle: data.issueType === "custom" ? data.title : undefined,
+        description: data.description.trim(),
+        photos,
+        createdAt: Date.now(),
+      });
+    } catch {
+      throw new Error("تعذر حفظ البلاغ والصور. قد تكون مساحة التخزين ممتلئة.");
+    }
     setModal(null);
     navigateTo("evidence");
     setToast(
@@ -321,15 +251,26 @@ export function App() {
   }
 
   async function handleTicketStatus(ticket: SupportTicket, status: TicketStatus) {
-    await sanadDb.tickets.update(ticket.id, { status, updatedAt: Date.now() });
-    setToast("تم تحديث حالة الشكوى.");
+    try {
+      const updated = await sanadDb.tickets.update(ticket.id, {
+        status,
+        updatedAt: Date.now(),
+      });
+      setToast(updated ? "تم تحديث حالة الشكوى." : "لم تعد الشكوى موجودة في السجل.");
+    } catch {
+      setToast("تعذر تحديث حالة الشكوى على هذا الجهاز.");
+    }
   }
 
   async function handleDeleteLine(profile: LineProfile) {
     if (!window.confirm(`حذف خط "${profile.label}" وكل سجلاته وصوره من هذا الجهاز؟`)) return;
-    await deleteLineAndRecords(profile.id);
-    setActiveId("");
-    setToast("تم حذف الخط وسجلاته.");
+    try {
+      await deleteLineAndRecords(profile.id);
+      setActiveId("");
+      setToast("تم حذف الخط وسجلاته.");
+    } catch {
+      setToast("تعذر حذف الخط وسجلاته على هذا الجهاز.");
+    }
   }
 
   async function handleBackupDownload() {
@@ -575,350 +516,42 @@ export function App() {
             />
           )}
 
-          {/* EVIDENCE VIEW */}
           {view === "evidence" && (
-            <section className="space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-lg font-bold">سجل القياسات والصور المؤرخة</h2>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={handleRunTest}
-                    disabled={isTesting}
-                    className="rounded-xl border border-[#263849] bg-[#142130] px-3.5 py-2 text-xs font-semibold hover:border-[#71d9b2] cursor-pointer"
-                  >
-                    {isTesting ? "جارٍ القياس..." : "+ فحص سرعة"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setModal("incident")}
-                    className="rounded-xl bg-[#71d9b2] px-3.5 py-2 text-xs font-bold text-[#071c16] cursor-pointer"
-                  >
-                    + توثيق صورة / بلاغ
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-3">
-                <h3 className="font-bold text-sm text-[#71d9b2]">
-                  البلاغات والصور ({incidents.length})
-                </h3>
-                {!incidents.length ? (
-                  <p className="text-xs text-[#9aabb9]">لا توجد بلاغات أو صور مرفقة بعد.</p>
-                ) : (
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    {incidents.map((inc) => (
-                      <article
-                        key={inc.id}
-                        className="rounded-xl border border-[#263849] bg-[#0f1924] p-4 space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <strong className="text-sm">
-                            {inc.issueType === "custom"
-                              ? inc.customTitle || "مشكلة مخصصة"
-                              : ISSUE_LABELS[inc.issueType]}
-                          </strong>
-                          <span className="text-[11px] text-[#9aabb9]">
-                            {formatDateTime(inc.createdAt)}
-                          </span>
-                        </div>
-                        {inc.description && (
-                          <p className="text-xs text-[#c8d5df]">{inc.description}</p>
-                        )}
-                        {inc.photos.map((photo) => (
-                          <figure key={photo.id} className="space-y-1">
-                            <img
-                              src={photo.watermarkedDataUrl}
-                              alt={photo.caption}
-                              className="w-full rounded-lg border border-[#263849]"
-                            />
-                            <figcaption className="text-[11px] text-[#9aabb9]">
-                              {photo.caption} · {formatDateTime(photo.capturedAt)}
-                            </figcaption>
-                          </figure>
-                        ))}
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-3">
-                <h3 className="font-bold text-sm text-[#71d9b2]">
-                  فحوصات الاتصال ({diagnostics.length})
-                </h3>
-                {!diagnostics.length ? (
-                  <p className="text-xs text-[#9aabb9]">لا توجد قياسات مسجلة بعد.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs text-right">
-                      <thead className="text-[#9aabb9] border-b border-[#263849]">
-                        <tr>
-                          <th className="py-2 pl-3">التاريخ</th>
-                          <th className="py-2 pl-3">التنزيل</th>
-                          <th className="py-2 pl-3">البينج</th>
-                          <th className="py-2 pl-3">التذبذب</th>
-                          <th className="py-2">فقد الحزم</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#263849]/60">
-                        {diagnostics.map((d) => (
-                          <tr key={d.id}>
-                            <td className="py-2.5 pl-3">{formatDateTime(d.timestamp)}</td>
-                            <td className="py-2.5 pl-3 font-semibold">
-                              {d.isOfflineOutage ? (
-                                <span className="text-[#f26472]">انقطاع كامل</span>
-                              ) : (
-                                `${d.downloadMbps} Mbps`
-                              )}
-                            </td>
-                            <td className="py-2.5 pl-3">{d.pingMs} ms</td>
-                            <td className="py-2.5 pl-3">{d.jitterMs} ms</td>
-                            <td className="py-2.5">{d.packetLossPercent}٪</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </section>
+            <EvidenceView
+              diagnostics={diagnostics}
+              incidents={incidents}
+              isTesting={isTesting}
+              onRunTest={() => void handleRunTest()}
+              onAddIncident={() => setModal("incident")}
+            />
           )}
 
-          {/* TICKETS VIEW */}
           {view === "tickets" && (
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold">متابعة الشكاوى والتصعيد لـ 155</h2>
-                  <p className="text-xs text-[#9aabb9]">
-                    رقم خدمة عملاء {activeProfile.provider}:{" "}
-                    {PROVIDER_META[activeProfile.provider].supportPhone} · خط الجهاز القومي: 155
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setModal("ticket")}
-                  className="rounded-xl bg-[#71d9b2] px-4 py-2 text-xs font-bold text-[#071c16] cursor-pointer"
-                >
-                  + إضافة رقم شكوى
-                </button>
-              </div>
-
-              {!tickets.length ? (
-                <div className="rounded-2xl border border-[#263849] bg-[#142130] p-8 text-center text-sm text-[#9aabb9]">
-                  لم تسجل أي شكوى بعد. عند اتصالك بمقدم الخدمة احتفظ بالرقم وأضفه هنا لمتابعة مهلة
-                  الـ 48 ساعة.
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {tickets.map((t) => {
-                    const escalatable = isTicketEscalatable(t, now);
-                    return (
-                      <article
-                        key={t.id}
-                        className="rounded-2xl border border-[#263849] bg-[#142130] p-4 space-y-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <strong className="text-base" dir="ltr">
-                              #{t.ticketNumber}
-                            </strong>
-                            <span className="rounded-md border border-[#263849] bg-[#0f1924] px-2 py-0.5 text-[11px] text-[#c2d0da]">
-                              {CHANNEL_LABELS[t.channel]}
-                            </span>
-                          </div>
-                          {escalatable ? (
-                            <span className="flex items-center gap-1 rounded-lg bg-[#f26472]/20 px-2.5 py-1 text-xs font-bold text-[#ff9aa4]">
-                              <AlertTriangle size={14} />
-                              جاهز للتصعيد لـ NTRA
-                            </span>
-                          ) : (
-                            <span className="flex items-center gap-1 text-xs text-[#9aabb9]">
-                              <Clock3 size={14} />
-                              {elapsedLabel(t.openedAt, now)}
-                            </span>
-                          )}
-                        </div>
-
-                        {t.agentResponse && (
-                          <p className="rounded-xl bg-[#0f1924] p-3 text-xs text-[#d4e0e8]">
-                            رد الموظف: {t.agentResponse}
-                          </p>
-                        )}
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="text-[#9aabb9]">
-                            تاريخ الفتح: {formatDateTime(t.openedAt)}
-                          </span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {(["open", "closed_unresolved", "resolved"] as TicketStatus[]).map(
-                              (status) => (
-                                <button
-                                  key={status}
-                                  type="button"
-                                  onClick={() => handleTicketStatus(t, status)}
-                                  className={`rounded-lg border px-2.5 py-1 transition cursor-pointer ${
-                                    t.status === status
-                                      ? "border-[#71d9b2] bg-[#71d9b2]/15 text-[#71d9b2] font-bold"
-                                      : "border-[#263849] bg-[#0f1924] text-[#9aabb9]"
-                                  }`}
-                                >
-                                  {TICKET_STATUS_LABELS[status]}
-                                </button>
-                              )
-                            )}
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
+            <TicketsView
+              profile={activeProfile}
+              tickets={tickets}
+              now={now}
+              onAddTicket={() => setModal("ticket")}
+              onTicketStatus={handleTicketStatus}
+            />
           )}
 
-          {/* EXPORT VIEW */}
           {view === "export" && (
-            <section className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold">تصدير ملف الإثبات ونص شكوى NTRA</h2>
-                  <p className="text-xs text-[#9aabb9]">
-                    انسخ النص الجاهز لتطبيق My NTRA أو احفظ محضر الأدلة والصور كملف PDF.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={handleCopyComplaint}
-                    className="flex items-center gap-1.5 rounded-xl border border-[#263849] bg-[#142130] px-4 py-2 text-xs font-bold hover:border-[#71d9b2] cursor-pointer"
-                  >
-                    <Clipboard size={15} />
-                    نسخ نص الشكوى
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="flex items-center gap-1.5 rounded-xl bg-[#71d9b2] px-4 py-2 text-xs font-bold text-[#071c16] cursor-pointer"
-                  >
-                    <Printer size={15} />
-                    طباعة / حفظ PDF
-                  </button>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-3">
-                <span className="text-xs font-semibold text-[#71d9b2] block">
-                  معاينة نص الشكوى الرسمي (قابل للتعديل قبل النسخ)
-                </span>
-                <textarea
-                  readOnly
-                  rows={14}
-                  value={complaintText}
-                  className="w-full rounded-xl border border-[#263849] bg-[#0b121b] p-4 text-sm leading-relaxed text-[#eff5f8] outline-none"
-                />
-              </div>
-            </section>
+            <ExportView complaintText={complaintText} onCopyComplaint={handleCopyComplaint} />
           )}
 
-          {/* SETTINGS & BACKUP VIEW */}
           {view === "settings" && (
-            <section className="space-y-5">
-              <div className="rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold">الخطوط المسجلة ({profiles.length})</h2>
-                  <button
-                    type="button"
-                    onClick={() => setModal("profile")}
-                    className="flex items-center gap-1 rounded-xl bg-[#71d9b2] px-3 py-1.5 text-xs font-bold text-[#071c16] cursor-pointer"
-                  >
-                    <Plus size={14} />
-                    إضافة خط
-                  </button>
-                </div>
-
-                <div className="space-y-2.5">
-                  {profiles.map((p) => (
-                    <div
-                      key={p.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#263849] bg-[#0f1924] px-4 py-3"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <span className="settings-provider-logo">
-                          <ProviderLogo provider={p.provider} className="h-7 w-7 object-contain" />
-                        </span>
-                        <div className="min-w-0">
-                        <strong className="text-sm">
-                          {p.label} · {p.provider}
-                        </strong>
-                        <span className="block text-xs text-[#9aabb9]" dir="ltr">
-                          {p.lineNumber} · {p.subscribedSpeedMbps} Mbps
-                        </span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {p.id === activeProfile.id ? (
-                          <span className="flex items-center gap-1 text-xs text-[#71d9b2] font-semibold">
-                            <Check size={14} />
-                            النشط
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setActiveId(p.id)}
-                            className="rounded-lg border border-[#263849] px-2.5 py-1 text-xs cursor-pointer"
-                          >
-                            تفعيل
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteLine(p)}
-                          aria-label={`حذف ${p.label}`}
-                          className="rounded-lg border border-[#f26472]/30 p-1.5 text-[#f26472] hover:bg-[#f26472]/15 cursor-pointer"
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-[#263849] bg-[#142130] p-5 space-y-3">
-                <h2 className="text-base font-bold">النسخ الاحتياطي ونقل البيانات (JSON)</h2>
-                <p className="text-xs text-[#9aabb9]">
-                  احفظ نسخة كاملة من خطوطك وقياساتك وصورك المؤرخة كملف JSON أو استرجعها في أي وقت.
-                </p>
-                <div className="flex flex-wrap gap-3 pt-1">
-                  <button
-                    type="button"
-                    disabled={isBackingUp}
-                    onClick={handleBackupDownload}
-                    className="flex items-center gap-2 rounded-xl bg-[#71d9b2] px-4 py-2 text-xs font-bold text-[#071c16] cursor-pointer"
-                  >
-                    <ArrowDownToLine size={15} />
-                    {isBackingUp ? "جارٍ التصدير..." : "تصدير نسخة احتياطية"}
-                  </button>
-
-                  <label className="flex items-center gap-2 rounded-xl border border-[#263849] bg-[#0f1924] px-4 py-2 text-xs font-semibold cursor-pointer hover:border-[#71d9b2]">
-                    <ArrowUpFromLine size={15} />
-                    <span>{isRestoring ? "جارٍ الاسترجاع..." : "استرجاع من ملف JSON"}</span>
-                    <input
-                      type="file"
-                      accept="application/json,.json"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        void handleBackupRestore(file);
-                        e.target.value = "";
-                      }}
-                    />
-                  </label>
-                </div>
-              </div>
-            </section>
+            <SettingsView
+              profiles={profiles}
+              activeProfile={activeProfile}
+              isBackingUp={isBackingUp}
+              isRestoring={isRestoring}
+              onAddProfile={() => setModal("profile")}
+              onSelectProfile={setActiveId}
+              onDeleteProfile={handleDeleteLine}
+              onBackupDownload={handleBackupDownload}
+              onBackupRestore={(file) => void handleBackupRestore(file)}
+            />
           )}
         </main>
 

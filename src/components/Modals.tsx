@@ -15,6 +15,7 @@ import {
   PROVIDERS,
   PROVIDER_META,
 } from "../lib/constants";
+import { validatePhotoFiles } from "../lib/watermark";
 import { ProviderLogo } from "./ProviderLogo";
 
 interface ModalProps {
@@ -120,10 +121,12 @@ export function ProfileModalForm({
   const [speed, setSpeed] = useState<number>(30);
   const [ownerName, setOwnerName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!lineNumber.trim()) return;
+    setError("");
     setBusy(true);
     try {
       await onSave({
@@ -133,6 +136,8 @@ export function ProfileModalForm({
         subscribedSpeedMbps: Math.max(1, speed),
         ownerName: ownerName.trim() || undefined,
       });
+    } catch {
+      setError("تعذر حفظ بيانات الخط على هذا الجهاز. حاول مرة أخرى.");
     } finally {
       setBusy(false);
     }
@@ -211,6 +216,8 @@ export function ProfileModalForm({
         </label>
       </div>
 
+      {error && <p role="alert" className="text-xs text-[#f26472]">{error}</p>}
+
       <div className="flex justify-end gap-2 pt-2">
         <button
           type="button"
@@ -256,11 +263,17 @@ export function IncidentModalForm({
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
+    const fileError = validatePhotoFiles(files);
+    if (fileError) {
+      setError(fileError);
+      return;
+    }
     setBusy(true);
     try {
       await onSave({ issueType, title: title.trim(), description, category, files });
-    } catch {
-      setError("تعذرت معالجة الصور. تأكد أن الملفات بصيغة JPG أو PNG صالحة.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "تعذر حفظ البلاغ على هذا الجهاز.");
+    } finally {
       setBusy(false);
     }
   }
@@ -335,14 +348,20 @@ export function IncidentModalForm({
               accept="image/*"
               multiple
               className="hidden"
-              onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+              onChange={(e) => {
+                const selectedFiles = Array.from(e.target.files ?? []);
+                const fileError = validatePhotoFiles(selectedFiles);
+                setFiles(selectedFiles);
+                setError(fileError ?? "");
+                e.target.value = "";
+              }}
             />
           </span>
         </label>
       </div>
 
       <p className="text-[11px] text-[#9aabb9]">
-        يتم ضغط الصور محلياً ودمغ علامة مائية بالتاريخ والوقت ورقم الخط قبل حفظها في جهازك.
+        يمكن إرفاق 5 صور، بحد 10 ميجابايت للصورة و20 ميجابايت إجمالاً. تُضغط الصور محلياً وتُدمغ بالتاريخ والوقت ورقم الخط.
       </p>
 
       {error && (
@@ -389,18 +408,27 @@ export function TicketModalForm({
   const [openedInput, setOpenedInput] = useState("");
   const [agentResponse, setAgentResponse] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!ticketNumber.trim()) return;
+    const openedAt = openedInput ? new Date(openedInput).getTime() : Date.now();
+    if (!Number.isFinite(openedAt)) {
+      setError("تاريخ فتح الشكوى غير صالح.");
+      return;
+    }
+    setError("");
     setBusy(true);
     try {
       await onSave({
         ticketNumber: ticketNumber.trim(),
         channel,
         agentResponse: agentResponse.trim(),
-        openedAt: openedInput ? new Date(openedInput).getTime() : Date.now(),
+        openedAt,
       });
+    } catch {
+      setError("تعذر حفظ رقم الشكوى على هذا الجهاز. حاول مرة أخرى.");
     } finally {
       setBusy(false);
     }
@@ -460,6 +488,8 @@ export function TicketModalForm({
           className="w-full rounded-xl border border-[#263849] bg-[#0b121b] px-3 py-2 text-sm outline-none focus:border-[#71d9b2]"
         />
       </label>
+
+      {error && <p role="alert" className="text-xs text-[#f26472]">{error}</p>}
 
       <div className="flex justify-end gap-2 pt-2">
         <button

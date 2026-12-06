@@ -2,9 +2,10 @@ import type { DiagnosticLog } from "../db/sanad";
 import { createId } from "./constants";
 
 const PING_SAMPLES = 10;
-const PING_TIMEOUT_MS = 4500;
+const PING_TIMEOUT_MS = 1200;
 const DOWNLOAD_TIMEOUT_MS = 9000;
-const DOWNLOAD_BYTES = 750_000;
+const DOWNLOAD_BYTES = 2 * 1024 * 1024;
+const SAMPLE_GAP_MS = 80;
 const PING_URL = "https://www.google.com/generate_204";
 const DOWNLOAD_URL = "https://speed.cloudflare.com/__down";
 
@@ -37,13 +38,15 @@ async function measurePingOnce(
 
 async function measureDownloadMbps(startedAt: number): Promise<number> {
   const dlController = new AbortController();
+  const dlStart = performance.now();
+  let receivedBytes = 0;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   const dlTimer = window.setTimeout(
     () => dlController.abort(),
     DOWNLOAD_TIMEOUT_MS
   );
 
   try {
-    const dlStart = performance.now();
     const response = await fetch(
       `${DOWNLOAD_URL}?bytes=${DOWNLOAD_BYTES}&sanad=${startedAt}`,
       { cache: "no-store", signal: dlController.signal }
@@ -51,21 +54,32 @@ async function measureDownloadMbps(startedAt: number): Promise<number> {
 
     if (!response.ok) return 0;
 
-    const buffer = await response.arrayBuffer();
-    if (!buffer || buffer.byteLength <= 0) return 0;
-
-    const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.001);
-    if (!isFiniteNumber(elapsedSec) || elapsedSec <= 0) return 0;
-
-    const mbps = (buffer.byteLength * 8) / elapsedSec / 1_000_000;
-    if (!isFiniteNumber(mbps) || mbps < 0) return 0;
-
-    return Number(mbps.toFixed(1));
+    if (response.body) {
+      reader = response.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        receivedBytes += value?.byteLength ?? 0;
+      }
+    } else {
+      receivedBytes = (await response.arrayBuffer()).byteLength;
+    }
   } catch {
-    return 0;
+    // Keep partial bytes received before a slow request timed out.
   } finally {
     window.clearTimeout(dlTimer);
+    reader?.releaseLock();
   }
+
+  if (receivedBytes <= 0) return 0;
+
+  const elapsedSec = Math.max((performance.now() - dlStart) / 1000, 0.001);
+  if (!isFiniteNumber(elapsedSec) || elapsedSec <= 0) return 0;
+
+  const mbps = (receivedBytes * 8) / elapsedSec / 1_000_000;
+  if (!isFiniteNumber(mbps) || mbps < 0) return 0;
+
+  return Number(mbps.toFixed(1));
 }
 
 export async function runConnectionDiagnostic(
@@ -73,11 +87,13 @@ export async function runConnectionDiagnostic(
 ): Promise<DiagnosticLog> {
   const startedAt = Date.now();
 
-  const pingSamples = await Promise.all(
-    Array.from({ length: PING_SAMPLES }, (_, index) =>
-      measurePingOnce(startedAt, index)
-    )
-  );
+  const pingSamples: Array<number | null> = [];
+  for (let index = 0; index < PING_SAMPLES; index += 1) {
+    pingSamples.push(await measurePingOnce(startedAt, index));
+    if (index < PING_SAMPLES - 1) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, SAMPLE_GAP_MS));
+    }
+  }
 
   const valid = pingSamples.filter(
     (value): value is number => isFiniteNumber(value) && value >= 0

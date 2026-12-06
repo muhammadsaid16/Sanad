@@ -10,6 +10,7 @@ import {
 } from "./constants";
 
 const MAX_IMAGE_WIDTH = 1200;
+const MAX_IMAGE_HEIGHT = 1600;
 const JPEG_QUALITY = 0.75;
 const MIN_BAND_HEIGHT = 58;
 const BAND_HEIGHT_RATIO = 0.068;
@@ -24,10 +25,48 @@ function isFinitePositive(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
 
-function computeDimension(natural: number): number {
-  if (!isFinitePositive(natural)) return 1;
-  const scale = Math.min(1, MAX_IMAGE_WIDTH / natural);
-  return Math.max(1, Math.round(natural * scale));
+export const PHOTO_LIMITS = {
+  maxFiles: 5,
+  maxFileBytes: 10 * 1024 * 1024,
+  maxTotalBytes: 20 * 1024 * 1024,
+} as const;
+
+export function validatePhotoFiles(files: readonly File[]): string | null {
+  if (files.length > PHOTO_LIMITS.maxFiles) {
+    return `يمكن إرفاق ${PHOTO_LIMITS.maxFiles} صور كحد أقصى في البلاغ الواحد.`;
+  }
+
+  if (files.some((file) => !file.type.startsWith("image/") || file.size <= 0)) {
+    return "اختر ملفات صور صالحة.";
+  }
+
+  if (files.some((file) => file.size > PHOTO_LIMITS.maxFileBytes)) {
+    return "يجب ألا يتجاوز حجم الصورة الواحدة 10 ميجابايت.";
+  }
+
+  const totalBytes = files.reduce((total, file) => total + file.size, 0);
+  if (totalBytes > PHOTO_LIMITS.maxTotalBytes) {
+    return "إجمالي الصور في البلاغ يجب ألا يتجاوز 20 ميجابايت.";
+  }
+
+  return null;
+}
+
+function computeDimensions(naturalWidth: number, naturalHeight: number) {
+  if (!isFinitePositive(naturalWidth) || !isFinitePositive(naturalHeight)) {
+    throw new Error("تعذر قراءة أبعاد الصورة.");
+  }
+
+  const scale = Math.min(
+    1,
+    MAX_IMAGE_WIDTH / naturalWidth,
+    MAX_IMAGE_HEIGHT / naturalHeight
+  );
+
+  return {
+    width: Math.max(1, Math.round(naturalWidth * scale)),
+    height: Math.max(1, Math.round(naturalHeight * scale)),
+  };
 }
 
 export async function watermarkPhoto(
@@ -36,13 +75,11 @@ export async function watermarkPhoto(
   issueLabel: string,
   category: PhotoCategory
 ): Promise<EvidencePhoto> {
-  if (!file || file.size === 0) {
+  if (!file) {
     throw new Error("لم يتم اختيار ملف صورة صالح.");
   }
-
-  if (!file.type.startsWith("image/")) {
-    throw new Error("الملف المختار ليس صورة.");
-  }
+  const fileError = validatePhotoFiles([file]);
+  if (fileError) throw new Error(fileError);
 
   const objectUrl = URL.createObjectURL(file);
   try {
@@ -55,8 +92,10 @@ export async function watermarkPhoto(
       throw new Error("تعذر قراءة الصورة. قد تكون تالفة أو بصيغة غير مدعومة.");
     }
 
-    const width = computeDimension(image.naturalWidth);
-    const height = computeDimension(image.naturalHeight);
+    const { width, height } = computeDimensions(
+      image.naturalWidth,
+      image.naturalHeight
+    );
 
     const canvas = document.createElement("canvas");
     canvas.width = width;

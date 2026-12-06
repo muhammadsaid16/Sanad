@@ -80,8 +80,8 @@ describe("App boot & rendering", () => {
     );
 
     expect(view.container.textContent).toContain("نت البيت");
-    expect(view.container.textContent).toContain("فحص السرعة والبينج");
-    expect(view.container.textContent).toContain("الخط الزمني للأدلة");
+    expect(view.container.textContent).toContain("فحص السرعة");
+    expect(view.container.textContent).toContain("سجل الأدلة");
     view.unmount();
   });
 

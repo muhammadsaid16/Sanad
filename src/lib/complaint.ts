@@ -5,6 +5,7 @@ import type {
   SupportTicket,
 } from "../db/sanad";
 import { formatShortDate } from "./constants";
+import { speedPercentageOfPlan } from "./metrics";
 
 export function hoursSince(timestamp: number, now: number): number {
   if (!Number.isFinite(timestamp) || !Number.isFinite(now)) return 0;
@@ -12,8 +13,8 @@ export function hoursSince(timestamp: number, now: number): number {
 }
 
 export function elapsedLabel(timestamp: number, now: number): string {
- const hours = Math.floor(hoursSince(timestamp, now));
- if (hours < 24) return `${hours} ساعة`; 
+  const hours = Math.floor(hoursSince(timestamp, now));
+  if (hours < 24) return `${hours} ساعة`;
   const days = Math.floor(hours / 24);
   const rem = hours % 24;
   return `${days} يوم${rem ? ` و${rem} ساعة` : ""}`;
@@ -26,8 +27,8 @@ export function isTicketEscalatable(ticket: SupportTicket, now: number): boolean
 
 export function computeAverageSpeed(diagnostics: DiagnosticLog[]): number {
   const speedLogs = diagnostics.filter(
-  (d) => Number.isFinite(d.downloadMbps) && d.downloadMbps > 0
-);
+    (d) => Number.isFinite(d.downloadMbps) && d.downloadMbps > 0
+  );
   if (!speedLogs.length) return 0;
   return speedLogs.reduce((sum, d) => sum + d.downloadMbps, 0) / speedLogs.length;
 }
@@ -48,9 +49,10 @@ export function buildComplaintText(params: {
   ).length;
   const offlineCount = diagnostics.filter((item) => item.isOfflineOutage).length;
 
-  const speedPct = averageSpeed && Number.isFinite(averageSpeed)
-  ? Math.min(100, Math.round((averageSpeed / Math.max(profile.subscribedSpeedMbps, 1)) * 100))
-  : 0;
+  const speedPct = speedPercentageOfPlan(
+    averageSpeed,
+    profile.subscribedSpeedMbps
+  );
 
   const speedSummary = averageSpeed
     ? `بلغ متوسط السرعة المقاس ${averageSpeed.toFixed(1)} ميجابت/ث فقط من أصل ${profile.subscribedSpeedMbps} ميجابت/ث (${speedPct}٪ من السرعة المتعاقد عليها).`

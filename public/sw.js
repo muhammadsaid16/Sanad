@@ -1,5 +1,15 @@
-const CACHE_NAME = "sanad-vite-v2";
-const SHELL_ASSETS = ["/", "/manifest.webmanifest", "/sanad-mark.svg"];
+const CACHE_NAME = "sanad-vite-v4";
+const SHELL_ASSETS = [
+  "/",
+  "/manifest.webmanifest",
+  "/sanad-mark.svg",
+  "/fonts/noto-sans-arabic.woff2",
+  "/fonts/noto-sans-arabic-latin.woff2",
+  "/provider-logos/we.svg",
+  "/provider-logos/vodafone.svg",
+  "/provider-logos/orange.svg",
+  "/provider-logos/eand.svg",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -40,7 +50,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  if (url.pathname.startsWith("/assets/")) {
+  if (
+    url.pathname.startsWith("/assets/") ||
+    url.pathname.startsWith("/provider-logos/") ||
+    url.pathname.startsWith("/fonts/")
+  ) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>

@@ -20,6 +20,7 @@ import {
   formatDateTime,
 } from "../lib/constants";
 import { elapsedLabel, isTicketEscalatable } from "../lib/complaint";
+import { speedPercentageOfPlan } from "../lib/metrics";
 import { ProviderLogo } from "./ProviderLogo";
 
 interface DashboardV3Props {
@@ -65,7 +66,10 @@ export function DashboardV3({
   const measuredTests = diagnostics.filter((item) => item.downloadMbps > 0 && !item.isOfflineOutage);
   const latestSpeedTest = measuredTests[0];
   const speedPercent = latestSpeedTest
-    ? Math.min(100, Math.round((latestSpeedTest.downloadMbps / Math.max(profile.subscribedSpeedMbps, 1)) * 100))
+    ? speedPercentageOfPlan(
+        latestSpeedTest.downloadMbps,
+        profile.subscribedSpeedMbps
+      )
     : 0;
   const outageCount = diagnostics.filter((item) => item.isOfflineOutage).length;
   const openTickets = tickets.filter((ticket) => ticket.status !== "resolved");
@@ -168,7 +172,7 @@ export function DashboardV3({
           <div className="dashboard-v3-action-list">
             <button type="button" onClick={onRunTest} disabled={isTesting}>
               <span className="dashboard-v3-action-icon is-blue"><Gauge size={18} aria-hidden="true" /></span>
-              <span><b>{isTesting ? "جارٍ فحص السرعة" : "فحص السرعة"}</b><small>قياس وحفظ النتيجة بالوقت</small></span><ArrowLeft size={16} aria-hidden="true" />
+              <span><b>{isTesting ? "جارٍ فحص السرعة" : "فحص السرعة"}</b><small>تنزيل حتى 2 MB وزمن استجابة HTTP</small></span><ArrowLeft size={16} aria-hidden="true" />
             </button>
             <button type="button" onClick={onAddIncident}>
               <span className="dashboard-v3-action-icon is-amber"><FileImage size={18} aria-hidden="true" /></span>
@@ -199,7 +203,16 @@ export function DashboardV3({
                       <span className={`dashboard-v3-timeline-icon ${entry.item.isOfflineOutage ? "is-amber" : "is-blue"}`}>
                         {entry.item.isOfflineOutage ? <WifiOff size={16} aria-hidden="true" /> : <Activity size={16} aria-hidden="true" />}
                       </span>
-                      <span className="dashboard-v3-timeline-copy"><b>{entry.item.isOfflineOutage ? "انقطاع كامل للاتصال" : "قياس سرعة الاتصال"}</b><small>{entry.item.isOfflineOutage ? `فقد ${entry.item.packetLossPercent}٪ من الحزم` : `${entry.item.downloadMbps} Mbps · بينج ${entry.item.pingMs} ms`}</small></span>
+                      <span className="dashboard-v3-timeline-copy">
+                        <b>{entry.item.isOfflineOutage ? "انقطاع كامل للاتصال" : "قياس سرعة الاتصال"}</b>
+                        <small>
+                          {entry.item.isOfflineOutage
+                            ? entry.item.note === "تسجيل انقطاع كامل يدوي"
+                              ? "تسجيل يدوي"
+                              : `تعذر ${entry.item.packetLossPercent}٪ من طلبات الفحص`
+                            : `${entry.item.downloadMbps} Mbps · استجابة HTTP ${entry.item.pingMs} ms`}
+                        </small>
+                      </span>
                       <time>{formatDateTime(entry.timestamp)}</time>
                     </li>
                   );

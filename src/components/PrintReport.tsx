@@ -11,6 +11,7 @@ import {
   formatDateTime,
 } from "../lib/constants";
 import { computeAverageSpeed, elapsedLabel } from "../lib/complaint";
+import { speedPercentageOfPlan } from "../lib/metrics";
 
 interface PrintReportProps {
   profile: LineProfile;
@@ -28,6 +29,11 @@ export function PrintReport({
   now,
 }: PrintReportProps) {
   const avgSpeed = computeAverageSpeed(diagnostics);
+  const unresolvedTickets = tickets.filter((ticket) => ticket.status !== "resolved");
+  const oldestUnresolvedTicket = unresolvedTickets.reduce<number | undefined>(
+    (oldest, ticket) => (oldest === undefined ? ticket.openedAt : Math.min(oldest, ticket.openedAt)),
+    undefined
+  );
   const allPhotos = incidents.flatMap((incident) =>
     incident.photos.map((photo) => ({
       ...photo,
@@ -63,17 +69,29 @@ export function PrintReport({
           <span>نسبة الالتزام بالباقة</span>
           <strong>
             {avgSpeed
-              ? `${Math.round((avgSpeed / Math.max(profile.subscribedSpeedMbps, 1)) * 100)}٪`
+              ? `${speedPercentageOfPlan(avgSpeed, profile.subscribedSpeedMbps)}٪`
               : "—"}
           </strong>
         </div>
         <div className="print-box">
-          <span>بلاغات الانقطاع والمشاكل</span>
+          <span>البلاغات والصور</span>
           <strong>{incidents.length}</strong>
         </div>
         <div className="print-box">
-          <span>الشكاوى المسجلة</span>
-          <strong>{tickets.length}</strong>
+          <span>الانقطاعات المسجلة</span>
+          <strong>{diagnostics.filter((diagnostic) => diagnostic.isOfflineOutage).length}</strong>
+        </div>
+        <div className="print-box">
+          <span>الشكاوى غير المحلولة</span>
+          <strong>{unresolvedTickets.length}</strong>
+        </div>
+        <div className="print-box">
+          <span>مدة أقدم شكوى غير محلولة</span>
+          <strong>
+            {oldestUnresolvedTicket === undefined
+              ? "لا توجد"
+              : elapsedLabel(oldestUnresolvedTicket, now || Date.now())}
+          </strong>
         </div>
       </section>
 
@@ -116,10 +134,10 @@ export function PrintReport({
             <thead>
               <tr>
                 <th>التاريخ والوقت</th>
-                <th>التنزيل</th>
-                <th>البينج</th>
+                <th>التنزيل التقديري</th>
+                <th>استجابة HTTP</th>
                 <th>التذبذب</th>
-                <th>فقد الحزم</th>
+                <th>فشل الطلبات</th>
                 <th>ملاحظة</th>
               </tr>
             </thead>
@@ -130,7 +148,11 @@ export function PrintReport({
                   <td>{d.isOfflineOutage ? "انقطاع كامل" : `${d.downloadMbps} Mbps`}</td>
                   <td>{d.pingMs} ms</td>
                   <td>{d.jitterMs} ms</td>
-                  <td>{d.packetLossPercent}٪</td>
+                  <td>
+                    {d.note === "تسجيل انقطاع كامل يدوي"
+                      ? "يدوي"
+                      : `${d.packetLossPercent}٪`}
+                  </td>
                   <td>{d.note || "—"}</td>
                 </tr>
               ))}
