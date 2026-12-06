@@ -1,7 +1,12 @@
 import Dexie, { type EntityTable } from "dexie";
 
 export type ProviderType = "WE" | "Vodafone" | "Orange" | "e&";
-export type IssueType = "unstable" | "slow_speed" | "quota_drain" | "dead_line" | "custom";
+export type IssueType =
+  | "unstable"
+  | "slow_speed"
+  | "quota_drain"
+  | "dead_line"
+  | "custom";
 export type TicketStatus = "open" | "closed_unresolved" | "resolved";
 export type PhotoCategory = "router_leds" | "line_stats" | "quota" | "other";
 export type TicketChannel = "call" | "chat" | "branch";
@@ -67,6 +72,143 @@ export interface SanadBackupPayload {
   tickets: SupportTicket[];
 }
 
+const PROVIDER_TYPES: readonly ProviderType[] = [
+  "WE",
+  "Vodafone",
+  "Orange",
+  "e&",
+];
+const ISSUE_TYPES: readonly IssueType[] = [
+  "unstable",
+  "slow_speed",
+  "quota_drain",
+  "dead_line",
+  "custom",
+];
+const TICKET_STATUSES: readonly TicketStatus[] = [
+  "open",
+  "closed_unresolved",
+  "resolved",
+];
+const PHOTO_CATEGORIES: readonly PhotoCategory[] = [
+  "router_leds",
+  "line_stats",
+  "quota",
+  "other",
+];
+const TICKET_CHANNELS: readonly TicketChannel[] = ["call", "chat", "branch"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
+function isOneOf<T extends string>(
+  value: unknown,
+  allowed: readonly T[]
+): value is T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value);
+}
+
+function validateLineProfile(value: unknown): value is LineProfile {
+  if (!isRecord(value)) return false;
+  return (
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.label) &&
+    isOneOf(value.provider, PROVIDER_TYPES) &&
+    isNonEmptyString(value.lineNumber) &&
+    isFiniteNumber(value.subscribedSpeedMbps) &&
+    value.subscribedSpeedMbps > 0 &&
+    (value.ownerName === undefined || typeof value.ownerName === "string") &&
+    isFiniteNumber(value.createdAt)
+  );
+}
+
+function validateDiagnosticLog(value: unknown): value is DiagnosticLog {
+  if (!isRecord(value)) return false;
+  return (
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.lineId) &&
+    isFiniteNumber(value.timestamp) &&
+    isFiniteNumber(value.downloadMbps) &&
+    isFiniteNumber(value.pingMs) &&
+    isFiniteNumber(value.jitterMs) &&
+    isFiniteNumber(value.packetLossPercent) &&
+    typeof value.isOfflineOutage === "boolean" &&
+    (value.note === undefined || typeof value.note === "string")
+  );
+}
+
+function validateEvidencePhoto(value: unknown): value is EvidencePhoto {
+  if (!isRecord(value)) return false;
+  return (
+    isNonEmptyString(value.id) &&
+    typeof value.caption === "string" &&
+    isOneOf(value.category, PHOTO_CATEGORIES) &&
+    isNonEmptyString(value.watermarkedDataUrl) &&
+    value.watermarkedDataUrl.startsWith("data:image/") &&
+    isFiniteNumber(value.capturedAt)
+  );
+}
+
+function validateIncidentReport(value: unknown): value is IncidentReport {
+  if (!isRecord(value)) return false;
+  if (
+    !isNonEmptyString(value.id) ||
+    !isNonEmptyString(value.lineId) ||
+    !isOneOf(value.issueType, ISSUE_TYPES) ||
+    typeof value.description !== "string" ||
+    !isFiniteNumber(value.createdAt)
+  ) {
+    return false;
+  }
+  if (value.customTitle !== undefined && typeof value.customTitle !== "string") {
+    return false;
+  }
+  if (!Array.isArray(value.photos)) return false;
+  return value.photos.every(validateEvidencePhoto);
+}
+
+function validateSupportTicket(value: unknown): value is SupportTicket {
+  if (!isRecord(value)) return false;
+  return (
+    isNonEmptyString(value.id) &&
+    isNonEmptyString(value.lineId) &&
+    isNonEmptyString(value.ticketNumber) &&
+    isOneOf(value.channel, TICKET_CHANNELS) &&
+    typeof value.agentResponse === "string" &&
+    isOneOf(value.status, TICKET_STATUSES) &&
+    isFiniteNumber(value.openedAt) &&
+    isFiniteNumber(value.updatedAt)
+  );
+}
+
+function validateArray<T>(
+  value: unknown,
+  validator: (item: unknown) => item is T,
+  label: string
+): T[] {
+  if (!Array.isArray(value)) {
+    throw new Error(`النسخة الاحتياطية لا تحتوي على قائمة ${label} صالحة.`);
+  }
+  const result: T[] = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const item = value[i];
+    if (!validator(item)) {
+      throw new Error(`عنصر غير صالح في ${label} عند الفهرس ${i}.`);
+    }
+    result.push(item);
+  }
+  return result;
+}
+
 class SanadDatabase extends Dexie {
   profiles!: EntityTable<LineProfile, "id">;
   diagnostics!: EntityTable<DiagnosticLog, "id">;
@@ -87,6 +229,9 @@ class SanadDatabase extends Dexie {
 export const sanadDb = new SanadDatabase();
 
 export async function deleteLineAndRecords(lineId: string): Promise<void> {
+  if (!isNonEmptyString(lineId)) {
+    throw new Error("معرّف الخط غير صالح.");
+  }
   await sanadDb.transaction(
     "rw",
     sanadDb.profiles,
@@ -123,16 +268,30 @@ export async function exportSanadBackup(): Promise<SanadBackupPayload> {
 }
 
 export async function restoreSanadBackup(value: unknown): Promise<void> {
-  if (!value || typeof value !== "object") {
+  if (!isRecord(value)) {
     throw new Error("الملف لا يحتوي على نسخة سند احتياطية صالحة.");
   }
-  const data = value as Record<string, unknown>;
-  const hasArrays = ["profiles", "diagnostics", "incidents", "tickets"].every((key) =>
-    Array.isArray(data[key])
-  );
-  if (data.format !== "sanad-backup" || data.version !== 1 || !hasArrays) {
+
+  if (value.format !== "sanad-backup" || value.version !== 1) {
     throw new Error("صيغة النسخة الاحتياطية غير مدعومة أو الملف غير مكتمل.");
   }
+
+  const profiles = validateArray(value.profiles, validateLineProfile, "الخطوط");
+  const diagnostics = validateArray(
+    value.diagnostics,
+    validateDiagnosticLog,
+    "القياسات"
+  );
+  const incidents = validateArray(
+    value.incidents,
+    validateIncidentReport,
+    "البلاغات"
+  );
+  const tickets = validateArray(
+    value.tickets,
+    validateSupportTicket,
+    "الشكاوى"
+  );
 
   await sanadDb.transaction(
     "rw",
@@ -148,10 +307,16 @@ export async function restoreSanadBackup(value: unknown): Promise<void> {
         sanadDb.tickets.clear(),
       ]);
       await Promise.all([
-        sanadDb.profiles.bulkPut(data.profiles as LineProfile[]),
-        sanadDb.diagnostics.bulkPut(data.diagnostics as DiagnosticLog[]),
-        sanadDb.incidents.bulkPut(data.incidents as IncidentReport[]),
-        sanadDb.tickets.bulkPut(data.tickets as SupportTicket[]),
+        profiles.length ? sanadDb.profiles.bulkPut(profiles) : Promise.resolve(),
+        diagnostics.length
+          ? sanadDb.diagnostics.bulkPut(diagnostics)
+          : Promise.resolve(),
+        incidents.length
+          ? sanadDb.incidents.bulkPut(incidents)
+          : Promise.resolve(),
+        tickets.length
+          ? sanadDb.tickets.bulkPut(tickets)
+          : Promise.resolve(),
       ]);
     }
   );
