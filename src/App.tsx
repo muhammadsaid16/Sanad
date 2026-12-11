@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   FileImage,
   FileText,
-  BarChart3,
   Home,
   LoaderCircle,
   LockKeyhole,
@@ -50,7 +49,7 @@ import { SettingsView } from "./components/workspace/SettingsView";
 
 const AnalyticsPage = lazy(() => import("./components/AnalyticsPage").then(module => ({ default: module.AnalyticsPage })));
 
-type View = "home" | "evidence" | "tickets" | "export" | "settings" | "analytics";
+type View = "home" | "evidence" | "tickets" | "export" | "settings";
 
 function initialViewFromPath(): View {
   if (typeof window === "undefined") return "home";
@@ -111,7 +110,6 @@ function WorkspaceApp() {
   const [isRestoring, setIsRestoring] = useState(false);
 
   const navigateTo = useCallback((nextView: View) => {
-    if (nextView === "analytics") { window.location.assign("/analytics"); return; }
     setView(nextView);
     const nextPath = nextView === "home" ? "/" : `/${nextView}`;
     if (window.location.pathname !== nextPath) {
@@ -353,7 +351,6 @@ function WorkspaceApp() {
     { id: "tickets", label: "الشكاوى", icon: Ticket, badge: escalationCount },
     { id: "export", label: "ملف PDF", icon: FileText },
     { id: "settings", label: "الخطوط", icon: Settings2 },
-    { id: "analytics", label: "الإحصائيات", icon: BarChart3 },
   ];
 
   return (
@@ -575,7 +572,7 @@ function WorkspaceApp() {
         {/* Mobile Bottom Navigation */}
         <nav
           aria-label="التنقل السفلي"
-          className="app-bottom-nav md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#263849] bg-[#0f1924]/95 backdrop-blur-sm"
+          className="app-bottom-nav md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#263849] bg-[#0f1924]/95 backdrop-blur-sm"
         >
           {navItems.map(({ id, label, icon: Icon, badge }) => {
             const current = view === id;

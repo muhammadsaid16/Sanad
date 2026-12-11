@@ -1,36 +1,13 @@
 import { PAGE_LABELS, type AnalyticsData, type AnalyticsPeriod } from "../src/lib/analytics";
-
-interface Statement {
-  bind(...values: unknown[]): Statement;
-  first<T>(): Promise<T | null>;
-  all<T>(): Promise<{ results: T[] }>;
-}
-export interface AnalyticsDatabase {
-  prepare(sql: string): Statement;
-  batch(statements: Statement[]): Promise<unknown>;
-}
-export interface Env {
-  ASSETS: { fetch(request: Request): Promise<Response> };
-  ANALYTICS_DB?: AnalyticsDatabase;
-  ANALYTICS_ADMIN_TOKEN?: string;
-}
+import { hasAdminSession, handleAdminPage } from "./admin";
+import type { AnalyticsDatabase, Env } from "./types";
+export type { AnalyticsDatabase, Env } from "./types";
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: {
   "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow",
 } });
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DAY = 86400;
-
-async function authorized(request: Request, secret?: string) {
-  if (!secret) return false;
-  const supplied = request.headers.get("Authorization") || "";
-  const encoder = new TextEncoder();
-  const [a, b] = await Promise.all([supplied, `Bearer ${secret}`].map(value => crypto.subtle.digest("SHA-256", encoder.encode(value))));
-  const first = new Uint8Array(a), second = new Uint8Array(b);
-  let difference = 0;
-  for (let i = 0; i < first.length; i++) difference |= first[i] ^ second[i];
-  return difference === 0;
-}
 
 async function recordEvent(request: Request, db: AnalyticsDatabase) {
   if (request.headers.get("Origin") !== new URL(request.url).origin) return json({ error: "forbidden_origin" }, 403);
@@ -100,13 +77,17 @@ async function summary(db: AnalyticsDatabase, period: AnalyticsPeriod): Promise<
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/analytics" || url.pathname.startsWith("/analytics/")) {
+      try { return await handleAdminPage(request, env); }
+      catch { return new Response("تعذر فتح صفحة الإدارة. أعد المحاولة لاحقًا.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } }); }
+    }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {
       if (url.pathname === "/api/analytics/summary") {
         if (request.method !== "GET") return json({ error: "method_not_allowed" }, 405);
         if (!env.ANALYTICS_ADMIN_TOKEN) return json({ error: "analytics_not_configured" }, 503);
-        if (!await authorized(request, env.ANALYTICS_ADMIN_TOKEN)) return json({ error: "unauthorized" }, 401);
         if (!env.ANALYTICS_DB) return json({ error: "analytics_not_configured" }, 503);
+        if (!await hasAdminSession(request, env)) return json({ error: "unauthorized" }, 401);
         const days = Number(url.searchParams.get("days") || "7");
         if (days !== 1 && days !== 7 && days !== 30) return json({ error: "invalid_period" }, 400);
         return json(await summary(env.ANALYTICS_DB, days));
@@ -125,6 +106,8 @@ export default {
     await env.ANALYTICS_DB.batch([
       env.ANALYTICS_DB.prepare("DELETE FROM pageviews WHERE occurred_at < ?").bind(cutoff),
       env.ANALYTICS_DB.prepare("DELETE FROM sessions WHERE last_seen < ? AND NOT EXISTS (SELECT 1 FROM pageviews p WHERE p.session_id = sessions.id)").bind(cutoff),
+      env.ANALYTICS_DB.prepare("DELETE FROM admin_sessions WHERE expires_at <= ?").bind(Math.floor(Date.now() / 1000)),
+      env.ANALYTICS_DB.prepare("DELETE FROM admin_login_attempts WHERE window_started < ?").bind(Math.floor(Date.now() / 1000) - 86400),
     ]);
   },
 };

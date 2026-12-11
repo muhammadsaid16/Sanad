@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowUpLeft, BarChart3, CalendarDays,
-  Check, ChevronDown, CircleHelp, Eye, FileImage, FileText, Globe2, Home,
+  Check, CircleHelp, Eye, FileImage, FileText, Globe2, Home,
   Info, Link2, LockKeyhole, LogOut, Monitor, RefreshCw, Settings2,
   ShieldCheck, Smartphone, Tablet, Ticket, Users, X,
 } from "lucide-react";
-import { demoAnalytics, PAGE_LABELS, type AnalyticsBreakdown, type AnalyticsData, type AnalyticsPeriod } from "../lib/analytics";
+import { PAGE_LABELS, type AnalyticsBreakdown, type AnalyticsData, type AnalyticsPeriod } from "../lib/analytics";
 import "../styles/analytics.css";
 
 const number = new Intl.NumberFormat("en-US");
@@ -82,41 +82,38 @@ function Breakdown({ items, labels, total, country = false }: { items: Analytics
 
 export function AnalyticsPage() {
   const [period, setPeriod] = useState<AnalyticsPeriod>(7);
-  const [token, setToken] = useState("");
-  const [credential, setCredential] = useState("");
   const [live, setLive] = useState<AnalyticsData | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
   const [metricSort, setMetricSort] = useState<"views" | "visitors">("views");
   const [notice, setNotice] = useState("");
-  const dialog = useRef<HTMLDialogElement>(null);
-  const data = token ? live : demoAnalytics(period);
-  const isDemo = !token;
+  const data = live;
 
   useEffect(() => {
     const previous = document.title;
     document.title = "إحصائيات الزوار | سند";
     const meta = document.createElement("meta");
     meta.name = "robots"; meta.content = "noindex, nofollow"; document.head.append(meta);
-    return () => { document.title = previous; meta.remove(); };
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) window.location.reload(); };
+    window.addEventListener("pageshow", onPageShow);
+    return () => { document.title = previous; meta.remove(); window.removeEventListener("pageshow", onPageShow); };
   }, []);
 
   useEffect(() => {
-    if (!token) return;
     const controller = new AbortController();
     let active = true;
     async function load() {
       setLoading(true); setError("");
       try {
-        const response = await fetch(`/api/analytics/summary?days=${period}`, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal, cache: "no-store" });
-        if (response.status === 401) throw new Error("كلمة السر غير صحيحة. افتح إعدادات الربط وأدخل كلمة السر الصحيحة.");
+        const response = await fetch(`/api/analytics/summary?days=${period}`, { credentials: "same-origin", signal: controller.signal, cache: "no-store" });
+        if (response.status === 401) { setLive(null); window.location.replace("/analytics/login"); return; }
         if (response.status === 503 || !response.headers.get("content-type")?.includes("application/json")) throw new Error("تجميع الزيارات لم يُفعّل على الخادم بعد. أكمل إعداد Cloudflare الموضح في دليل المشروع، ثم أعد المحاولة.");
         if (!response.ok) throw new Error("تعذر تحميل الإحصائيات. تحقق من اتصالك ثم أعد المحاولة.");
         const payload = await response.json() as AnalyticsData;
         if (!payload.summary || !Array.isArray(payload.trend)) throw new Error("استجابة الإحصائيات غير صالحة. تحقق من إعداد الخادم.");
-        if (active) { setLive(payload); dialog.current?.close(); setCredential(""); }
+        if (active) setLive(payload);
       } catch (reason) {
         if (active && !controller.signal.aborted) { setLive(null); setError(reason instanceof Error ? reason.message : "تعذر الاتصال بالخادم."); }
       } finally { if (active) setLoading(false); }
@@ -124,7 +121,7 @@ export function AnalyticsPage() {
     void load();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000);
     return () => { active = false; controller.abort(); window.clearInterval(timer); };
-  }, [period, token, refresh]);
+  }, [period, refresh]);
 
   function exportReport() {
     if (!data) return;
@@ -132,9 +129,9 @@ export function AnalyticsPage() {
     const blob = new Blob(["\uFEFF", rows.map(row => row.join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a"); link.href = url;
-    link.download = `sanad-${isDemo ? "demo" : "analytics"}-${period}days-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `sanad-analytics-${period}days-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setNotice(isDemo ? "تم تنزيل تقرير المعاينة التجريبي." : "تم تنزيل تقرير الزيارات.");
+    setNotice("تم تنزيل تقرير الزيارات.");
   }
 
   const summary = data?.summary;
@@ -156,14 +153,13 @@ export function AnalyticsPage() {
     </aside>
     <main id="analytics-main" className="an-main" tabIndex={-1}>
       <div className="an-toolbar"><div className="an-breadcrumb"><span>مساحة سند</span><span>/</span><strong>إحصائيات الزوار</strong></div>
-        <button type="button" className="an-admin" onClick={() => dialog.current?.showModal()}><span className="an-avatar"><ShieldCheck size={17} /></span><span>مساحة الإدارة<small>{isDemo ? "وضع المعاينة" : "دخول خاص"}</small></span><ChevronDown size={14} /></button>
+        <form action="/analytics/logout" method="post" onSubmit={() => setLive(null)}><button type="submit" className="an-admin"><span className="an-avatar"><ShieldCheck size={17} /></span><span>مساحة الإدارة<small>تسجيل الخروج</small></span><LogOut size={16} aria-label="تسجيل الخروج" /></button></form>
       </div>
-      <header className="an-page-heading"><div><span className="an-eyebrow">اعرف جمهورك أقرب</span><h1>إحصائيات الزوار<span className={`an-mode ${isDemo ? 'is-demo' : ''}`}><i />{isDemo ? "معاينة تجريبية" : "بيانات فعلية"}</span></h1><p>مين زار سند، وصل منين، وإيه الصفحات اللي اهتم بيها.</p></div>
-        <div className="an-heading-actions"><button type="button" className="an-button an-icon-button" aria-label="تحديث الإحصائيات" title="تحديث الإحصائيات" disabled={loading} onClick={() => { setRefresh(value => value + 1); if (isDemo) setNotice("تم تحديث المعاينة. الأرقام المعروضة تجريبية."); }}><RefreshCw size={17} /></button>
+      <header className="an-page-heading"><div><span className="an-eyebrow">اعرف جمهورك أقرب</span><h1>إحصائيات الزوار<span className="an-mode"><i />دخول خاص</span></h1><p>مين زار سند، وصل منين، وإيه الصفحات اللي اهتم بيها.</p></div>
+        <div className="an-heading-actions"><button type="button" className="an-button an-icon-button" aria-label="تحديث الإحصائيات" title="تحديث الإحصائيات" disabled={loading} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={17} /></button>
           <button type="button" className="an-button an-button-primary" onClick={exportReport} disabled={!data || loading}><ArrowDownToLine size={17} />تصدير التقرير</button></div>
       </header>
 
-      {isDemo && <div className="an-demo-banner"><span className="an-banner-icon"><Info size={18} /></span><div><strong>الصورة كاملة، في مكان واحد.</strong><p>أنت بتشوف بيانات تجريبية لتجربة اللوحة. اربط الإحصائيات عشان تتابع زوار موقعك الحقيقيين.</p></div><button type="button" onClick={() => dialog.current?.showModal()}>ربط الإحصائيات<Link2 size={15} /></button></div>}
 
       <div className="an-filters"><div className="an-periods" aria-label="الفترة الزمنية">{([[1, "اليوم"], [7, "آخر ٧ أيام"], [30, "آخر ٣٠ يوم"]] as const).map(([value, label]) => <button type="button" key={value} aria-pressed={period === value} onClick={() => { if (value !== period) { setLive(null); setPeriod(value); } }}>{label}</button>)}</div>
         <span className="an-date"><CalendarDays size={15} />{new Date(Date.now() - (period - 1) * 86400000).toLocaleDateString("ar-EG", { day: "numeric", month: "short", timeZone: "UTC" })}<span>—</span>{new Date().toLocaleDateString("ar-EG", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</span>
@@ -176,7 +172,7 @@ export function AnalyticsPage() {
           <article className="an-stat"><div><span className="an-stat-icon is-blue"><Users size={19} /></span><span>الزوار الفريدون</span><span title="عدد المتصفحات المختلفة خلال الفترة. قد يُحسب الشخص أكثر من مرة عند استخدام أجهزة متعددة."><Info size={14} /></span></div><strong>{format(summary!.visitors)}</strong><p className={change !== null && change < 0 ? "an-change-negative" : "an-change-positive"}>{change !== null ? <><ArrowUpLeft size={14} /><b dir="ltr">{change > 0 ? "+" : ""}{change}%</b><span>عن الفترة السابقة</span></> : <span>لا توجد فترة سابقة للمقارنة</span>}</p></article>
           <article className="an-stat"><div><span className="an-stat-icon is-violet"><Globe2 size={19} /></span><span>إجمالي الزيارات</span><span title="تبدأ زيارة جديدة بعد ٣٠ دقيقة من عدم النشاط، أو عند فتح جلسة متصفح جديدة."><Info size={14} /></span></div><strong>{format(summary!.sessions)}</strong><p>الزائر ممكن يرجع في أكثر من زيارة</p></article>
           <article className="an-stat"><div><span className="an-stat-icon is-amber"><Eye size={19} /></span><span>مشاهدات الصفحات</span><span title="كل فتح لصفحة أو انتقال داخل الموقع يُحتسب مشاهدة."><Info size={14} /></span></div><strong>{format(summary!.pageviews)}</strong><p><b>{sessions ? (summary!.pageviews / sessions).toFixed(1) : "0"}</b> صفحة لكل زيارة في المتوسط</p></article>
-          <article className="an-stat an-stat-live"><div><span className="an-stat-icon is-green"><Activity size={19} /></span><span>متواجدون الآن</span><span className="an-live-indicator"><i />{isDemo ? "تجريبي" : "مباشر"}</span></div><strong>{format(summary!.active)}<small>زائر</small></strong><p><span className="an-live-dot" />نشطوا خلال آخر ٥ دقائق</p></article>
+          <article className="an-stat an-stat-live"><div><span className="an-stat-icon is-green"><Activity size={19} /></span><span>متواجدون الآن</span><span className="an-live-indicator"><i />مباشر</span></div><strong>{format(summary!.active)}<small>زائر</small></strong><p><span className="an-live-dot" />نشطوا خلال آخر ٥ دقائق</p></article>
         </div>
         <div className="an-upper-grid"><TrafficChart key={period} data={data} />
           <Panel title="الأجهزة المستخدمة" subtitle="بيزوروا سند من إيه؟" className="an-devices">
@@ -194,13 +190,9 @@ export function AnalyticsPage() {
           <Panel title="أين يتواجد زوارك؟" subtitle="الزيارات حسب الدولة" icon={<Globe2 size={17} />}><Breakdown items={data.countries} total={data.countries.reduce((sum, item) => sum + item.count, 0)} country /></Panel></div>
         </div>
       </>}
-      <footer className="an-footer" id="analytics-privacy"><span><LockKeyhole size={15} />نقيس الزيارات فقط. بيانات الخطوط والشكاوى والصور تبقى على أجهزة أصحابها.</span><span>{isDemo ? "بيانات تجريبية للتوضيح" : live ? `آخر تحديث ${new Date(live.generatedAt).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" })} · تحديث كل دقيقة` : "لم يتم الاتصال بعد"}</span></footer>
+      <footer className="an-footer" id="analytics-privacy"><span><LockKeyhole size={15} />نقيس الزيارات فقط. بيانات الخطوط والشكاوى والصور تبقى على أجهزة أصحابها.</span><span>{live ? `آخر تحديث ${new Date(live.generatedAt).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" })} · تحديث كل دقيقة` : "لم يتم الاتصال بعد"}</span></footer>
       <a className="an-back" href="/">العودة لمساحة سند<ArrowLeft size={15} /></a>
     </main>
-    <dialog className="an-dialog" ref={dialog}><div className="an-dialog-heading"><span className="an-stat-icon is-blue"><LockKeyhole size={22} /></span><button type="button" aria-label="إغلاق إعدادات الربط" onClick={() => dialog.current?.close()}><X size={20} /></button></div><h2>إحصائياتك، ليك أنت بس.</h2><p>أدخل كلمة السر لعرض الزيارات الفعلية. تظل كلمة السر في ذاكرة الصفحة فقط وتنتهي الجلسة عند إغلاقها أو إعادة تحميلها.</p>
-      <form onSubmit={event => { event.preventDefault(); if (credential.trim()) { setLive(null); setToken(credential.trim()); setRefresh(value => value + 1); } }}><label htmlFor="analytics-key">كلمة السر</label><input id="analytics-key" type="password" autoComplete="current-password" required value={credential} onChange={event => setCredential(event.target.value)} placeholder="أدخل كلمة السر" />{error && <p className="an-dialog-error" role="alert">{error}</p>}<button type="submit" className="an-button an-button-primary" disabled={loading}>{loading ? "جاري الاتصال…" : "عرض الإحصائيات الفعلية"}<ArrowLeft size={16} /></button></form>
-      <p className="an-dialog-note"><Info size={15} />يلزم تفعيل تجميع الزيارات على Cloudflare أولًا. خطوات الإعداد في ملف README بالمشروع.</p>
-      {token && <button type="button" className="an-demo-return" onClick={() => { setToken(""); setCredential(""); setLive(null); setError(""); setLoading(false); dialog.current?.close(); }}><LogOut size={16} />تسجيل الخروج والعودة للمعاينة</button>}
-    </dialog>
+
   </div>;
 }

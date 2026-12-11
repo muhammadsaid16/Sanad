@@ -22,7 +22,20 @@ function event(overrides: Record<string, unknown> = {}, origin = "https://sanad.
   return new Request("https://sanad.test/api/analytics/event", { method: "POST", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify({ type: "pageview", eventId: crypto.randomUUID(), visitorId: visitor, sessionId: session, path: "/", source: "direct", device: "mobile", ...overrides }) });
 }
 async function getSummary(days = "7", secret = SECRET) {
-  return worker.fetch(new Request(`https://sanad.test/api/analytics/summary?days=${days}`, { headers: { Authorization: `Bearer ${secret}` } }), env);
+  const response = await login(secret);
+  const cookie = response.headers.get("Set-Cookie")?.split(";")[0] || "";
+  return privateRequest(`/api/analytics/summary?days=${days}`, cookie);
+}
+
+function login(password = SECRET, origin = "https://sanad.test", ip = "192.0.2.1") {
+  return worker.fetch(new Request("https://sanad.test/analytics/login", { method: "POST",
+    headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded", "CF-Connecting-IP": ip },
+    body: new URLSearchParams({ password }),
+  }), env);
+}
+
+function privateRequest(path: string, cookie: string) {
+  return worker.fetch(new Request(`https://sanad.test${path}`, { headers: { Cookie: cookie } }), env);
 }
 
 beforeEach(() => {
@@ -30,6 +43,7 @@ beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   sqlite.exec(readFileSync(new URL("../migrations/0001_analytics.sql", import.meta.url), "utf8"));
+  sqlite.exec(readFileSync(new URL("../migrations/0002_admin_access.sql", import.meta.url), "utf8"));
   const db: AnalyticsDatabase = { prepare: statement, batch: async statements => {
     sqlite.exec("BEGIN");
     try { for (const item of statements) (item as ReturnType<typeof statement>).run(); sqlite.exec("COMMIT"); }
@@ -112,7 +126,7 @@ describe("central visitor analytics", () => {
     expect((await getSummary()).status).toBe(503);
     delete env.ANALYTICS_ADMIN_TOKEN;
     expect((await getSummary()).status).toBe(503);
-    expect(await (await worker.fetch(new Request("https://sanad.test/analytics"), env)).text()).toBe("app shell");
+    expect(await (await worker.fetch(new Request("https://sanad.test/"), env)).text()).toBe("app shell");
   });
 
   it("deletes traffic older than 90 days without removing recent sessions", async () => {
@@ -121,5 +135,103 @@ describe("central visitor analytics", () => {
     await worker.scheduled({}, env);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM pageviews").get()?.count).toBe(1);
     expect(sqlite.prepare("SELECT COUNT(*) AS count FROM sessions").get()?.count).toBe(1);
+  });
+});
+
+describe("private admin page", () => {
+  it("serves only the login form before authentication, including trailing and nested paths", async () => {
+    for (const path of ["/analytics", "/analytics/", "/analytics/anything", "/analytics/login"]) {
+      const response = await worker.fetch(new Request(`https://sanad.test${path}`), env);
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(html).toContain("دخول خاص");
+      expect(html).toContain('autocomplete="current-password"');
+      expect(html).not.toContain("app shell");
+      expect(html).not.toContain("معاينة تجريبية");
+      expect(html).not.toContain(SECRET);
+      expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+      expect(response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    }
+  });
+
+  it("issues a private opaque session after correct login and grants both page and API access", async () => {
+    const response = await login();
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe("/analytics");
+    const setCookie = response.headers.get("Set-Cookie")!;
+    expect(setCookie).toContain("__Host-sanad-admin=");
+    for (const flag of ["Secure", "HttpOnly", "SameSite=Strict", "Max-Age=3600"]) expect(setCookie).toContain(flag);
+    expect(setCookie).not.toContain(SECRET);
+    const cookie = setCookie.split(";")[0];
+    const page = await privateRequest("/analytics", cookie);
+    expect(await page.text()).toBe("app shell");
+    expect(page.headers.get("Cache-Control")).toBe("private, no-store");
+    expect((await privateRequest("/api/analytics/summary?days=7", cookie)).status).toBe(200);
+    const stored = sqlite.prepare("SELECT token_hash FROM admin_sessions").get()!;
+    expect(stored.token_hash).not.toBe(cookie.split("=")[1]);
+  });
+
+  it("rejects incorrect and empty passwords without creating sessions", async () => {
+    const response = await login("wrong");
+    expect(response.status).toBe(401);
+    expect(await response.text()).toContain("كلمة السر غير صحيحة");
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect((await login("")).status).toBe(400);
+    expect(sqlite.prepare("SELECT COUNT(*) AS count FROM admin_sessions").get()?.count).toBe(0);
+  });
+
+  it("rejects forged and unknown cookies", async () => {
+    for (const cookie of ["__Host-sanad-admin=forged", `__Host-sanad-admin=${"a".repeat(43)}`]) {
+      expect((await privateRequest("/api/analytics/summary", cookie)).status).toBe(401);
+      expect(await (await privateRequest("/analytics", cookie)).text()).toContain("دخول خاص");
+    }
+    expect((await worker.fetch(new Request("https://sanad.test/api/analytics/summary", { headers: { Authorization: `Bearer ${SECRET}` } }), env)).status).toBe(401);
+  });
+
+  it("expires sessions after one hour and invalidates them when the password changes", async () => {
+    const cookie = (await login()).headers.get("Set-Cookie")!.split(";")[0];
+    vi.setSystemTime(new Date("2026-12-11T13:00:00Z"));
+    expect((await privateRequest("/api/analytics/summary", cookie)).status).toBe(401);
+    vi.setSystemTime(new Date("2026-12-11T12:00:00Z"));
+    env.ANALYTICS_ADMIN_TOKEN = "changed-password";
+    expect((await privateRequest("/api/analytics/summary", cookie)).status).toBe(401);
+  });
+
+  it("revokes the session on logout so even replaying the old cookie fails", async () => {
+    const cookie = (await login()).headers.get("Set-Cookie")!.split(";")[0];
+    const response = await worker.fetch(new Request("https://sanad.test/analytics/logout", {
+      method: "POST", headers: { Cookie: cookie, Origin: "https://sanad.test" },
+    }), env);
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Set-Cookie")).toContain("Max-Age=0");
+    expect((await privateRequest("/api/analytics/summary", cookie)).status).toBe(401);
+    expect(await (await privateRequest("/analytics", cookie)).text()).toContain("دخول خاص");
+  });
+
+  it("rejects cross-origin login and logout requests", async () => {
+    expect((await login(SECRET, "https://foreign.test")).status).toBe(403);
+    const cookie = (await login()).headers.get("Set-Cookie")!.split(";")[0];
+    const response = await worker.fetch(new Request("https://sanad.test/analytics/logout", {
+      method: "POST", headers: { Cookie: cookie, Origin: "https://foreign.test" },
+    }), env);
+    expect(response.status).toBe(403);
+    expect((await privateRequest("/api/analytics/summary", cookie)).status).toBe(200);
+  });
+
+  it("limits incorrect attempts for 15 minutes without storing the IP address", async () => {
+    for (let i = 0; i < 5; i++) expect((await login("wrong")).status).toBe(401);
+    const blocked = await login();
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get("Retry-After")).toBe("900");
+    expect(sqlite.prepare("SELECT key FROM admin_login_attempts").get()?.key).not.toContain("192.0.2.1");
+    expect((await login(SECRET, "https://sanad.test", "192.0.2.2")).status).toBe(303);
+    vi.setSystemTime(new Date("2026-12-11T12:15:00Z"));
+    expect((await login()).status).toBe(303);
+  });
+
+  it("keeps anonymous visitor collection and public pages available", async () => {
+    expect((await worker.fetch(event(), env)).status).toBe(202);
+    expect(await (await worker.fetch(new Request("https://sanad.test/"), env)).text()).toBe("app shell");
+    expect((await privateRequest("/api/analytics/summary", "")).status).toBe(401);
   });
 });

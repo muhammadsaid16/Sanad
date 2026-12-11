@@ -1,4 +1,4 @@
-const CACHE_NAME = "sanad-vite-v4";
+const CACHE_NAME = "sanad-vite-v5";
 const SHELL_ASSETS = [
   "/",
   "/manifest.webmanifest",
@@ -34,6 +34,12 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Private admin pages and data must always pass through server authentication.
+  if (url.pathname === "/analytics" || url.pathname.startsWith("/analytics/") || url.pathname.startsWith("/api/")) {
+    event.respondWith(fetch(request, { cache: "no-store" }));
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(
