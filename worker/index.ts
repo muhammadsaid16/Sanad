@@ -1,5 +1,5 @@
-import { PAGE_LABELS, type AnalyticsData, type AnalyticsPeriod } from "../src/lib/analytics";
-import { hasAdminSession, handleAdminPage } from "./admin";
+import { PAGE_LABELS, type AnalyticsData, type AnalyticsPeriod } from "../src/lib/analytics.js";
+import { hasAdminSession, handleAdminPage } from "./admin.js";
 import type { AnalyticsDatabase, Env } from "./types";
 export type { AnalyticsDatabase, Env } from "./types";
 
@@ -9,7 +9,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DAY = 86400;
 
-async function recordEvent(request: Request, db: AnalyticsDatabase) {
+async function recordEvent(request: Request, db: AnalyticsDatabase, serverCountry?: string) {
   if (request.headers.get("Origin") !== new URL(request.url).origin) return json({ error: "forbidden_origin" }, 403);
   if (!request.headers.get("Content-Type")?.startsWith("application/json")) return json({ error: "invalid_content_type" }, 415);
   if (Number(request.headers.get("Content-Length")) > 2048) return json({ error: "payload_too_large" }, 413);
@@ -28,7 +28,7 @@ async function recordEvent(request: Request, db: AnalyticsDatabase) {
     await db.batch([db.prepare("UPDATE sessions SET last_seen = ? WHERE id = ? AND visitor_id = ?").bind(now, event.sessionId, event.visitorId)]);
     return json({ ok: true });
   }
-  const countryHeader = (request as Request & { cf?: { country?: string } }).cf?.country;
+  const countryHeader = serverCountry ?? (request as Request & { cf?: { country?: string } }).cf?.country;
   const country = countryHeader && /^[A-Z]{2}$/.test(countryHeader) ? countryHeader : "XX";
   await db.batch([
     db.prepare(`INSERT INTO sessions (id, visitor_id, started_at, last_seen, device, source, country)
@@ -95,7 +95,7 @@ export default {
       if (url.pathname === "/api/analytics/event") {
         if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
         if (!env.ANALYTICS_DB) return json({ error: "analytics_not_configured" }, 503);
-        return await recordEvent(request, env.ANALYTICS_DB);
+        return await recordEvent(request, env.ANALYTICS_DB, env.country);
       }
       return json({ error: "not_found" }, 404);
     } catch { return json({ error: "analytics_unavailable" }, 503); }

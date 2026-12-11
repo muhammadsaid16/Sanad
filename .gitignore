@@ -13,3 +13,4 @@ npm-debug.log*
 .git
 # cloudflare
 .wrangler/
+.vercel

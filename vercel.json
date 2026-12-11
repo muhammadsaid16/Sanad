@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/handler.ts": { "includeFiles": "dist/index.html", "maxDuration": 60 }
+  },
+  "routes": [
+    { "src": "/(analytics(?:/.*)?)", "dest": "/api/handler?__sanad_path=/$1" },
+    { "src": "/(api/analytics/.*)", "dest": "/api/handler?__sanad_path=/$1" },
+    { "handle": "filesystem" },
+    { "src": "/api/.*", "status": 404 },
+    { "src": "/.*", "dest": "/index.html" }
+  ]
+}

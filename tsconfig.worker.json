@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.worker.tsbuildinfo" },
-  "include": ["worker", "src/lib/analytics.ts"]
+  "include": ["worker", "server", "api", "src/lib/analytics.ts"]
 }
