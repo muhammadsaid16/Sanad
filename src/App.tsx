@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   FileImage,
   FileText,
+  BarChart3,
   Home,
   LoaderCircle,
   LockKeyhole,
@@ -47,7 +48,9 @@ import { TicketsView } from "./components/workspace/TicketsView";
 import { ExportView } from "./components/workspace/ExportView";
 import { SettingsView } from "./components/workspace/SettingsView";
 
-type View = "home" | "evidence" | "tickets" | "export" | "settings";
+const AnalyticsPage = lazy(() => import("./components/AnalyticsPage").then(module => ({ default: module.AnalyticsPage })));
+
+type View = "home" | "evidence" | "tickets" | "export" | "settings" | "analytics";
 
 function initialViewFromPath(): View {
   if (typeof window === "undefined") return "home";
@@ -84,6 +87,17 @@ function writeStoredLineId(id: string): void {
 }
 
 export function App() {
+  const [path, setPath] = useState(() => window.location.pathname);
+  useEffect(() => {
+    const onPopState = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  if (path.replace(/\/+$/, "") === "/analytics") return <Suspense fallback={<div className="min-h-screen bg-[#eef4fb] p-8 text-[#315fd4]" role="status" dir="rtl">جاري تحميل إحصائيات الزوار…</div>}><AnalyticsPage /></Suspense>;
+  return <WorkspaceApp />;
+}
+
+function WorkspaceApp() {
   const [activeId, setActiveId] = useState<string>(readStoredLineId);
   const [view, setView] = useState<View>(initialViewFromPath);
   const [modal, setModal] = useState<"profile" | "incident" | "ticket" | null>(null);
@@ -97,10 +111,12 @@ export function App() {
   const [isRestoring, setIsRestoring] = useState(false);
 
   const navigateTo = useCallback((nextView: View) => {
+    if (nextView === "analytics") { window.location.assign("/analytics"); return; }
     setView(nextView);
     const nextPath = nextView === "home" ? "/" : `/${nextView}`;
     if (window.location.pathname !== nextPath) {
       window.history.pushState({ sanadView: nextView }, "", nextPath);
+      window.dispatchEvent(new Event("sanad:navigation"));
     }
   }, []);
 
@@ -337,6 +353,7 @@ export function App() {
     { id: "tickets", label: "الشكاوى", icon: Ticket, badge: escalationCount },
     { id: "export", label: "ملف PDF", icon: FileText },
     { id: "settings", label: "الخطوط", icon: Settings2 },
+    { id: "analytics", label: "الإحصائيات", icon: BarChart3 },
   ];
 
   return (
@@ -418,7 +435,7 @@ export function App() {
               <LockKeyhole size={13} />
               <span>محفوظ محلياً على جهازك</span>
             </div>
-            <p>يعمل بدون خوادم أو تسجيل دخول.</p>
+            <p>سجلات الخط والشكاوى تبقى على جهازك.</p>
           </div>
         </aside>
 
@@ -558,7 +575,7 @@ export function App() {
         {/* Mobile Bottom Navigation */}
         <nav
           aria-label="التنقل السفلي"
-          className="app-bottom-nav md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-[#263849] bg-[#0f1924]/95 backdrop-blur-sm"
+          className="app-bottom-nav md:hidden fixed inset-x-0 bottom-0 z-30 grid grid-cols-6 border-t border-[#263849] bg-[#0f1924]/95 backdrop-blur-sm"
         >
           {navItems.map(({ id, label, icon: Icon, badge }) => {
             const current = view === id;

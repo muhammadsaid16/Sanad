@@ -8,6 +8,7 @@ coverage/
 # logs & env
 npm-debug.log*
 .env*
+.dev.vars*
 .DS_Store
 .git
 # cloudflare

@@ -7,6 +7,9 @@ import "./styles/setup.css";
 import "./styles/workspace.css";
 import "./styles/design-variants.css";
 import "./styles/selected-v3.css";
+import { startVisitorTracking } from "./lib/analytics";
+
+startVisitorTracking();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

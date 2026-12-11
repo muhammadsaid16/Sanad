@@ -266,7 +266,7 @@ export function Onboarding({ onSubmit }: OnboardingProps) {
               {busy ? <span className="setup-spinner" aria-hidden="true" /> : <Check size={17} aria-hidden="true" />}
               {busy ? "جارٍ حفظ بيانات الخط" : "ابدأ التوثيق الآن"}
             </button>
-            <p className="setup-form-footnote"><LockKeyhole size={13} aria-hidden="true" /> لن تُرسل بياناتك إلى أي خادم.</p>
+            <p className="setup-form-footnote"><LockKeyhole size={13} aria-hidden="true" /> بيانات الخط والشكاوى والصور لا تُرسل لأي خادم. نقيس الزيارات بمعرّف عشوائي فقط.</p>
           </form>
 
           <aside id="sanad-guide" className="setup-guide" aria-labelledby="guide-title">
